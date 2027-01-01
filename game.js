@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { AVIONS } from './avions.js';
 
 // ---------------------------------------------------------------- utilitaires
 const DEG = Math.PI / 180;
@@ -14,16 +15,18 @@ const DEMO = params.has('demo'), VUE = params.get('vue'), CEL = !params.has('ree
 function rng(seed) { let s = seed >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
 
 // ---------------------------------------------------------------- types d'avions
-const TYPES = {
-  martinet: { nom: 'Martinet', cruise: 118, vmax: 150, turn: 1.0, hp: 100, dmg: 7, rof: 0.075, guns: [[0.09, 0, -5.3], [-0.09, 0, -5.3], [0.17, -0.1, -5.05], [-0.17, -0.1, -5.05]] },
-  busard: { nom: 'Busard', cruise: 110, vmax: 142, turn: 0.8, hp: 160, dmg: 7, rof: 0.055, guns: [[0.11, 0.02, -4.5], [-0.11, 0.02, -4.5], [0.2, -0.12, -4.3], [-0.2, -0.12, -4.3], [0, 0.16, -4.8]] },
-  gerfaut: { nom: 'Gerfaut', cruise: 112, vmax: 146, turn: 0.72, hp: 120, dmg: 3, rof: 0.1, guns: [[2.0, -0.31, -1.8], [-2.0, -0.31, -1.8], [2.35, -0.3, -1.7], [-2.35, -0.3, -1.7]] },
-  effraie: { nom: 'Effraie', cruise: 122, vmax: 158, turn: 0.98, hp: 190, dmg: 4, rof: 0.085, guns: [[0.1, 0, -3.75], [-0.1, 0, -3.75], [0.19, -0.1, -3.55], [-0.19, -0.1, -3.55]] },
-};
+const TYPES = {};
+for (const [k, a] of Object.entries(AVIONS)) TYPES[k] = { ...a, guns: a.canons };
+const PILOTABLES = Object.keys(TYPES).filter(k => TYPES[k].camp === 'a' && TYPES[k].role === 'chasseur');
 const ROUNDS = [
-  { titre: 'Manche 1', sous: 'Un Gerfaut en approche', ennemis: [{ t: 'gerfaut', skill: 0.55 }] },
-  { titre: 'Manche 2', sous: 'Deux Gerfaut', ennemis: [{ t: 'gerfaut', skill: 0.6 }, { t: 'gerfaut', skill: 0.6 }] },
-  { titre: 'Duel d\'as', sous: 'Capitaine Orage, sur Effraie', ennemis: [{ t: 'effraie', skill: 0.9, as: 'Capitaine Orage' }] },
+  { titre: 'Manche 1', sous: 'Un Épervier en approche', ennemis: [{ t: 'epervier', skill: 0.5 }] },
+  { titre: 'Manche 2', sous: 'Deux Autour', ennemis: [{ t: 'autour', skill: 0.55 }, { t: 'autour', skill: 0.55 }] },
+  { titre: 'Manche 3', sous: 'Un bombardier Marabout et son escorte', ennemis: [{ t: 'marabout', skill: 0.5 }, { t: 'epervier', skill: 0.6 }] },
+  { titre: 'Manche 4', sous: 'Un Harfang et une Pie-grièche', ennemis: [{ t: 'harfang', skill: 0.65 }, { t: 'piegrieche', skill: 0.6 }] },
+  { titre: 'Manche 5', sous: 'Un Vautour et un Gerfaut', ennemis: [{ t: 'vautour', skill: 0.7 }, { t: 'gerfaut', skill: 0.7 }] },
+  { titre: 'Manche 6', sous: 'Un bombardier Condor sous escorte', ennemis: [{ t: 'condor', skill: 0.5 }, { t: 'harfang', skill: 0.7 }, { t: 'autour', skill: 0.7 }] },
+  { titre: 'Duel d\'as', sous: 'Commandant Braise, sur Circaète', ennemis: [{ t: 'circaete', skill: 0.88, as: 'Commandant Braise', pv: 280 }] },
+  { titre: 'Duel d\'as', sous: 'Capitaine Orage, sur Effraie', ennemis: [{ t: 'effraie', skill: 0.95, as: 'Capitaine Orage', pv: 330 }] },
 ];
 
 // ---------------------------------------------------------------- rendu
@@ -182,6 +185,12 @@ const bulletMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.4, 0.4, 16), 
 bulletMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); bulletMesh.frustumCulled = false; scene.add(bulletMesh);
 for (let i = 0; i < NB; i++) { bullets.push({ on: false, pos: V(), vel: V(), life: 0, team: 0, dmg: 0 }); bulletMesh.setColorAt(i, new THREE.Color(1, 1, 1)); }
 let bulI = 0; const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s1 = V(1, 1, 1), _s0 = V(0, 0, 0), _z = V(0, 0, 1), _c = new THREE.Color();
+function shootFrom(pl, origin, dir, spread) { // tir de tourelle : part d'un point, dans une direction
+  const b = bullets[bulI = (bulI + 1) % NB]; b.pos.copy(origin);
+  b.vel.copy(dir).add(V((Math.random() - .5) * spread, (Math.random() - .5) * spread, (Math.random() - .5) * spread)).normalize().multiplyScalar(600);
+  b.life = 1.0; b.team = pl.team; b.dmg = pl.type.dmg; b.on = true;
+  bulletMesh.setColorAt(bulI, _c.set(pl.team === 0 ? 0xffe08a : 0xff7a5a)); bulletMesh.instanceColor.needsUpdate = true;
+}
 function shoot(pl, gun) {
   const b = bullets[bulI = (bulI + 1) % NB];
   b.pos.set(gun[0], gun[1], gun[2]).applyQuaternion(pl.quat).add(pl.pos);
@@ -230,7 +239,7 @@ class Plane {
     this.ai = { mode: 'attack', t: 0, side: 1, skill: 0.6, cd: 4, press: 0, man: 'break', v: 0, ft: 0 }; this.as = null;
     this.mesh = models[typeKey].clone(true); this.props = [];
     this.mesh.traverse(o => { if (o.name && /helice/i.test(o.name) && !(o.parent && /helice/i.test(o.parent.name))) this.props.push(o); });
-    for (const p of this.props) { const d = new THREE.Mesh(new THREE.CircleGeometry(1.55, 20), new THREE.MeshBasicMaterial({ color: 0x222222, transparent: true, opacity: 0.1, side: THREE.DoubleSide, depthWrite: false })); p.add(d); p.userData.spin = /_B$/.test(p.name) ? -1 : 1; }
+    for (const p of this.props) { const d = new THREE.Mesh(new THREE.CircleGeometry(this.type.rb || 1.55, 20), new THREE.MeshBasicMaterial({ color: 0x222222, transparent: true, opacity: 0.1, side: THREE.DoubleSide, depthWrite: false })); p.add(d); p.userData.spin = /_B$/.test(p.name) ? -1 : 1; }
     scene.add(this.mesh);
   }
   orient() {
@@ -328,7 +337,13 @@ function steer(pl, D, gain = 1) {
 }
 const STYLES = {
   gerfaut: { evade: ['break', 'break', 'splitS'], extend: 2.8, zoom: true },   // lourd : passe, s'éloigne en montant, revient
+  vautour: { evade: ['break', 'splitS'], extend: 3.2, zoom: true },
+  harfang: { evade: ['climb', 'splitS', 'break'], extend: 2.4, zoom: true },   // intercepteur : joue l'altitude
   effraie: { evade: ['scissors', 'barrel', 'climb', 'break'], extend: 1.0, zoom: false }, // agile : reste au contact
+  circaete: { evade: ['scissors', 'barrel', 'break', 'climb'], extend: 0.8, zoom: false },
+  epervier: { evade: ['scissors', 'break', 'barrel'], extend: 1.2, zoom: false },
+  autour: { evade: ['break', 'barrel'], extend: 1.8, zoom: false },
+  piegrieche: { evade: ['break', 'climb'], extend: 2.0, zoom: false },
   def: { evade: ['break', 'scissors'], extend: 1.6, zoom: false },
 };
 function horiz(pl) { _fh.set(pl.fwd.x, 0, pl.fwd.z); if (_fh.lengthSq() < 1e-4) _fh.set(0, 0, -1); _fh.normalize(); _rh.crossVectors(_fh, _AY).normalize(); }
@@ -337,6 +352,19 @@ function think(e, dt, ts) {
   inp.boost = false; inp.brake = false; inp.fire = false;
   if (e.auto) return;
   horiz(e);
+  if (e.type.role === 'bombardier') { // tient son cap et son altitude, se défend à la tourelle
+    const far = Math.hypot(e.pos.x, e.pos.z) > 4500;
+    if (far) _D.set(-e.pos.x, 0, -e.pos.z).normalize(); else _D.copy(_fh).addScaledVector(_rh, 0.03);
+    _D.y = clamp(((ai.alt || 700) - e.pos.y) / 400, -0.3, 0.3); steer(e, _D, 0.6);
+    ai.tt = (ai.tt || 0) - dt;
+    if (player && player.alive && player.dying <= 0 && ts > 0.9 && ai.tt <= 0 && e.type.tourelles.length) {
+      const dist = player.pos.distanceTo(e.pos);
+      if (dist < 520 && player.invul <= 0) { ai.tt = e.type.rof; ai.ti = ((ai.ti || 0) + 1) % e.type.tourelles.length; const t = e.type.tourelles[ai.ti];
+        _l.set(t[0], t[1], t[2]).applyQuaternion(e.quat).add(e.pos); _aim.copy(player.pos).addScaledVector(player.vel, dist / 600).sub(_l).normalize();
+        shootFrom(e, _l, _aim, 0.06); if (dist < 500) noise(0.05, 500, 0.05); }
+    }
+    return;
+  }
   // sécurité d'abord : relief, mer, plafond, zone
   const gh = Math.max(0, terrainH(e.pos.x + e.fwd.x * 380, e.pos.z + e.fwd.z * 380), terrainH(e.pos.x, e.pos.z));
   if (e.pos.y - gh < 210 + Math.max(0, -e.fwd.y) * 420) { steer(e, _D.copy(_fh).addScaledVector(_AY, 0.75)); return; }
@@ -403,7 +431,7 @@ hold('fire', 'fire'); hold('boost', 'boost'); hold('brake', 'brake');
 $('botte').addEventListener('pointerdown', e => { e.preventDefault(); tryBotte(); });
 $('turn').addEventListener('pointerdown', e => { e.preventDefault(); tryTurn(); });
 document.addEventListener('contextmenu', e => e.preventDefault()); document.addEventListener('gesturestart', e => e.preventDefault());
-document.addEventListener('touchmove', e => e.preventDefault(), { passive: false });
+document.addEventListener('touchmove', e => { if (!(e.target.closest && e.target.closest('#chips'))) e.preventDefault(); }, { passive: false });
 
 // inclinaison
 const tilt = { ok: false, raw: null, rot: -Math.PI / 2, phi0: 55 * DEG, roll: 0, pitch: 0, inv: false, events: 0 };
@@ -565,29 +593,31 @@ function updateBotte(dt) {
 }
 
 // ---------------------------------------------------------------- partie
-let state = 'menu', round = 0, roundT = 0, deadT = 0, choice = 'martinet', shake = 0, msgT = 0, time = 0, hitMark = 0;
+let state = 'menu', round = 0, roundT = 0, deadT = 0, roundLoading = false, showcase = null, viewed = 'martinet', choice = 'martinet', shake = 0, msgT = 0, time = 0, hitMark = 0;
 function flash(txt, ms = 1800) { const m = $('msg'); m.innerHTML = txt; m.classList.add('on'); clearTimeout(msgT); msgT = setTimeout(() => m.classList.remove('on'), ms); }
 function spawnRound() {
-  const r = ROUNDS[round]; flash(`${r.titre}<br><span style="font-size:14px;font-weight:500;letter-spacing:.04em;text-transform:none">${r.sous}</span>`, 2600);
+  const r = ROUNDS[round]; flash(`${r.titre}<br><span style="font-size:14px;font-weight:500;letter-spacing:.04em;text-transform:none">${r.sous}</span>`, 2800);
+  const right = V().crossVectors(player.fwd, V(0, 1, 0)).normalize(), f = V(player.fwd.x, 0, player.fwd.z).normalize();
   r.ennemis.forEach((d, i) => {
-    const e = new Plane(d.t, 1); e.ai.skill = d.skill; e.ai.ph = Math.random() * 6; e.as = d.as || null;
-    const off = (i - (r.ennemis.length - 1) / 2) * 260;
-    const right = V().crossVectors(player.fwd, V(0, 1, 0)).normalize(); const f = V(player.fwd.x, 0, player.fwd.z).normalize();
-    e.pos.copy(player.pos).addScaledVector(f, 1700).addScaledVector(right, off); e.pos.y = clamp(player.pos.y + 60, 350, 1500);
-    e.yaw = player.yaw + Math.PI; e.orient(); planes.push(e);
+    const e = new Plane(d.t, 1); e.ai.skill = d.skill; e.ai.ph = Math.random() * 6; e.as = d.as || null; if (d.pv) e.hp = e.hpMax = d.pv;
+    const off = (i - (r.ennemis.length - 1) / 2) * 320, bomb = e.type.role === 'bombardier';
+    e.pos.copy(player.pos).addScaledVector(f, bomb ? 1500 : 1750).addScaledVector(right, off + (bomb ? -700 : 0)); e.pos.y = clamp(player.pos.y + (bomb ? -40 : 80), 350, 1500);
+    e.yaw = player.yaw + (bomb ? -Math.PI / 2 : Math.PI); e.ai.alt = e.pos.y; e.orient(); planes.push(e); // le bombardier traverse, les chasseurs arrivent de face
   });
+  releaseUnused(); if (ROUNDS[round + 1]) ensureModels(ROUNDS[round + 1].ennemis.map(d => d.t)).catch(() => { });
 }
 function start() {
   for (const p of [...planes]) p.remove(); for (const b of bullets) b.on = false;
+  if (showcase) { scene.remove(showcase); showcase = null; }
   player = new Plane(choice, 0); player.isPlayer = true; player.pos.set(0, 650, 2400); player.yaw = 0; player.orient(); planes.push(player);
-  camPos.copy(player.pos).add(V(0, 3.4, 14.5)); camQ.copy(player.quat); charge = 0; botte = null; kills = 0; round = 0; roundT = 1.2; deadT = 0; target = null; state = 'play'; time = 0;
+  camPos.copy(player.pos).add(V(0, 3.4, 14.5)); camQ.copy(player.quat); charge = 0; botte = null; kills = 0; round = clamp((+params.get('manche') || 1) - 1, 0, ROUNDS.length - 1); roundT = 1.2; deadT = 0; target = null; state = 'play'; time = 0;
   $('menu').classList.add('hidden'); $('end').classList.add('hidden'); $('ui').classList.remove('hidden');
   calibrate();
 }
 function finish(win) {
   state = 'end'; $('ui').classList.add('hidden'); $('end').classList.remove('hidden');
   $('endt').textContent = win ? 'Victoire' : 'Abattu';
-  $('endp').textContent = win ? `Capitaine Orage est tombé. ${kills} avions abattus en ${Math.round(time)} secondes.` : (player && player.deathCause === 'sol' ? 'Tu as percuté la surface.' : `Tu es tombé à la ${ROUNDS[Math.min(round, ROUNDS.length - 1)].titre.toLowerCase()}, avec ${kills} avion${kills > 1 ? 's' : ''} abattu${kills > 1 ? 's' : ''}.`);
+  $('endp').textContent = win ? `Les deux as sont tombés. ${kills} avions abattus en ${Math.round(time / 60)} minutes.` : (player && player.deathCause === 'sol' ? 'Tu as percuté la surface.' : `Tu es tombé à la ${ROUNDS[Math.min(round, ROUNDS.length - 1)].titre.toLowerCase()}, avec ${kills} avion${kills > 1 ? 's' : ''} abattu${kills > 1 ? 's' : ''}.`);
   if (engGain) engGain.gain.value = 0;
 }
 
@@ -596,19 +626,24 @@ const camPos = V(), camLook = V(), _up = V(), _t = V();
 let camFov = 62; const camQ = new THREE.Quaternion();
 function updateCamera(dt) {
   if (VUE && player) { const a = +(params.get('a') || 35) * DEG, r = +(params.get('r') || 20); camera.up.set(0, 1, 0); camera.position.copy(player.pos).add(V(Math.sin(a) * r, +(params.get('h') || 6), Math.cos(a) * r)); camera.lookAt(player.pos); return; }
-  if (!player) { const a = performance.now() / 9000; camera.position.set(Math.cos(a) * 2600, 520, Math.sin(a) * 2600); camera.lookAt(900, 150, -2600); return; }
+  if (state === 'menu' || !player) { // hangar : l'avion choisi tourne lentement, décalé vers la droite de l'écran
+    const a = performance.now() / 5200, k = TYPES[viewed].echelle || 1, r = 16.5 * k; camera.up.set(0, 1, 0);
+    camera.position.set(Math.sin(a) * r, 700 + r * 0.3, Math.cos(a) * r);
+    _t.set(Math.cos(a), 0, -Math.sin(a)).multiplyScalar(-r * 0.3).add(V(0, 700 - 0.4 * k, 0)); camera.lookAt(_t);
+    if (showcase) for (const p of showcase.userData.props) p.rotation.z += dt * 9 * (/_B$/.test(p.name) ? -1 : 1);
+    if (Math.abs(camera.fov - 50) > 0.05) { camera.fov = 50; camera.updateProjectionMatrix(); } return; }
   const cine = botte || player.auto;
   if (cine) {
     _t.copy(player.pos).add(cine.camOff); camPos.lerp(_t, Math.min(1, dt * 6)); camera.position.copy(camPos); camera.up.set(0, 1, 0); camera.lookAt(player.pos); camFov = lerp(camFov, 48, dt * 4);
   } else {
-    const back = 14.5 + (player.speed - player.type.cruise) * 0.05;
+    const ech = player.type.echelle || 1, back = 14.5 * ech + (player.speed - player.type.cruise) * 0.05;
     if (player.dying > 0 || !player.alive) { // avion perdu : la caméra ne tourne plus avec lui
       _t.copy(player.pos).addScaledVector(player.fwd, -back * 1.6).add(V(0, 6, 0)); camPos.lerp(_t, Math.min(1, dt * 4));
       camera.position.copy(camPos); camera.up.set(0, 1, 0); camera.lookAt(player.pos);
     } else {
       // l'avion reste droit à l'écran, c'est le paysage qui pivote ; un léger retard laisse voir les mouvements
       camQ.slerp(player.quat, Math.min(1, dt * 11));
-      camPos.set(0, 3.4, back).applyQuaternion(camQ).add(player.pos); camera.position.copy(camPos);
+      camPos.set(0, 3.4 * ech, back).applyQuaternion(camQ).add(player.pos); camera.position.copy(camPos);
       if (shake > 0) { camera.position.add(V((Math.random() - .5) * shake * 1.2, (Math.random() - .5) * shake * 1.2, 0)); shake = Math.max(0, shake - dt * 2.2); }
       camera.up.set(0, 1, 0).applyQuaternion(camQ); camLook.set(0, 2, -70).applyQuaternion(camQ).add(player.pos); camera.lookAt(camLook);
     }
@@ -658,7 +693,7 @@ function updateDom() {
   $('hp').firstElementChild.style.width = (100 * player.hp / player.type.hp) + '%';
   $('boostbar').firstElementChild.style.width = (100 * player.boostE) + '%';
   $('spd').textContent = Math.round(player.speed * 3.6); $('alt').textContent = Math.round(player.pos.y);
-  const en = $('enemy'); if (target && target.alive) { en.classList.remove('hidden'); $('ename').textContent = target.as ? `${target.as} · ${target.type.nom}` : target.type.nom; $('ehp').firstElementChild.style.width = (100 * target.hp / target.type.hp) + '%'; } else en.classList.add('hidden');
+  const en = $('enemy'); if (target && target.alive) { en.classList.remove('hidden'); $('ename').textContent = target.as ? `${target.as} · ${target.type.nom}` : target.type.nom; $('ehp').firstElementChild.style.width = (100 * target.hp / (target.hpMax || target.type.hp)) + '%'; } else en.classList.add('hidden');
   pips.forEach((p, i) => p.style.width = (clamp(charge - i, 0, 1) * 100) + '%');
   $('botte').classList.toggle('ready', botteLevel() >= 1 && !botte);
   $('turn').classList.toggle('off', !!player.auto || player.cool > 0);
@@ -692,7 +727,7 @@ function step(dt) {
     const b = bullets[i]; if (!b.on) { _m.compose(_s0, _q.identity(), _s0); bulletMesh.setMatrixAt(i, _m); continue; }
     const k = b.team === 0 ? 1 : ts; _old.copy(b.pos); b.pos.addScaledVector(b.vel, dt * k); b.life -= dt * k;
     if (b.life <= 0 || b.pos.y < 0) { b.on = false; if (b.pos.y < 0) puff(V(b.pos.x, 1, b.pos.z), 0xffffff, 5, 0.4, V(0, 8, 0), 10, 0.6); continue; }
-    for (const p of planes) { if (p.team === b.team || p.dying > 0) continue; if (segHit(_old, b.pos, p.pos, p.isPlayer ? 3.6 : 8.5)) { p.hit(b.dmg); b.on = false; if (!p.isPlayer) { hitMark = 0.12; if ((n++) < 1) noise(0.03, 2400, 0.1, 'highpass'); } break; } }
+    for (const p of planes) { if (p.team === b.team || p.dying > 0) continue; if (segHit(_old, b.pos, p.pos, p.isPlayer ? 3.6 : (p.type.rayon || 8.5))) { p.hit(b.dmg); b.on = false; if (!p.isPlayer) { hitMark = 0.12; if ((n++) < 1) noise(0.03, 2400, 0.1, 'highpass'); } break; } }
     _q.setFromUnitVectors(_z, _a.copy(b.vel).normalize()); _m.compose(b.pos, _q, _s1); bulletMesh.setMatrixAt(i, _m);
   }
   bulletMesh.instanceMatrix.needsUpdate = true;
@@ -704,7 +739,12 @@ function step(dt) {
   const foes = planes.filter(p => p.team === 1).length;
   if (foes === 0) {
     roundT -= dt;
-    if (roundT <= 0) { if (round >= ROUNDS.length) { finish(true); return; } spawnRound(); round++; roundT = 2.5; if (round > 1) player.hp = Math.min(player.type.hp, player.hp + player.type.hp * 0.4); }
+    if (roundT <= 0) {
+      if (round >= ROUNDS.length) { finish(true); return; }
+      const need = ROUNDS[round].ennemis.map(d => d.t);
+      if (!need.every(k => models[k])) { if (!roundLoading) { roundLoading = true; ensureModels(need).catch(() => { }).then(() => { roundLoading = false; }); } return; } // modèles pas encore arrivés
+      spawnRound(); round++; roundT = 2.5; if (round > 1) player.hp = Math.min(player.type.hp, player.hp + player.type.hp * 0.4);
+    }
   } else roundT = 2.5;
 }
 let last = performance.now();
@@ -720,29 +760,80 @@ function frame(now) {
   renderer.render(scene, camera); drawHud(); if (state === 'play') updateDom();
 }
 
-// ---------------------------------------------------------------- menu
-document.querySelectorAll('.card').forEach(c => c.addEventListener('click', () => { document.querySelectorAll('.card').forEach(x => x.classList.remove('sel')); c.classList.add('sel'); choice = c.dataset.plane; }));
+// ---------------------------------------------------------------- modèles, chargés à la demande
+const loader = new GLTFLoader(), loading = {};
+function loadModel(k) {
+  if (models[k]) return Promise.resolve(models[k]);
+  return loading[k] || (loading[k] = new Promise((res, rej) => loader.load(`./modeles/${k}.glb`, g => {
+    g.scene.traverse(o => { if (o.isMesh) { o.frustumCulled = false; const m = o.material; m.envMapIntensity = 1; if (/verre/.test(m.name)) { m.metalness = 0.9; m.roughness = 0.08; } } });
+    if (CEL) toCel(g.scene);
+    models[k] = g.scene; delete loading[k]; res(g.scene);
+  }, undefined, e => { delete loading[k]; rej(e); })));
+}
+const ensureModels = keys => Promise.all([...new Set(keys)].map(loadModel));
+function disposeModel(k) {
+  const m = models[k]; if (!m) return; delete models[k];
+  m.traverse(o => { if (o.isMesh) { o.geometry.dispose(); if (o.material !== outlineMat) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); } } });
+}
+function releaseUnused() { // libère la mémoire des avions qui ne reviendront plus dans la partie
+  const keep = new Set([choice]); for (const p of planes) keep.add(p.key); for (let i = round; i < ROUNDS.length; i++) for (const d of ROUNDS[i].ennemis) keep.add(d.t);
+  for (const k of Object.keys(models)) if (!keep.has(k)) disposeModel(k);
+}
+
+// ---------------------------------------------------------------- hangar
+const STATS = [['Vitesse', t => (t.vmax - 95) / 75], ['Maniabilité', t => (t.turn - 0.25) / 0.85], ['Blindage', t => t.hp / 200], ['Armement', t => t.role === 'bombardier' ? t.tourelles.length / 5 : (t.dmg / t.rof) / 160]];
+function showPlane(k) {
+  viewed = k; const t = TYPES[k], ok = PILOTABLES.includes(k); if (ok) choice = k;
+  document.querySelectorAll('.chip').forEach(c => c.classList.toggle('sel', c.dataset.plane === k));
+  $('pnom').textContent = t.nom; $('prole').textContent = (t.camp === 'a' ? 'Ton camp' : 'Camp adverse') + ' · ' + (t.role === 'bombardier' ? 'bombardier' : 'chasseur');
+  $('pdesc').textContent = t.desc; $('pstats').innerHTML = STATS.map(([n, f]) => `<div class="st"><span>${n}</span><i><b style="width:${Math.round(clamp(f(t), 0.06, 1) * 100)}%"></b></i></div>`).join('');
+  $('go').disabled = !ok || !ready; $('go').textContent = ok ? 'Décoller' : 'Non pilotable';
+  loadModel(k).then(m => {
+    if (viewed !== k || state !== 'menu') return;
+    if (showcase) scene.remove(showcase);
+    showcase = m.clone(true); showcase.position.set(0, 700, 0); showcase.rotation.set(0.06, 0, -0.12); showcase.userData.props = [];
+    showcase.traverse(o => { if (o.name && /helice/i.test(o.name) && !(o.parent && /helice/i.test(o.parent.name))) showcase.userData.props.push(o); });
+    scene.add(showcase);
+    for (const x of Object.keys(models)) if (x !== k && x !== choice) disposeModel(x);
+  }).catch(e => { $('load').textContent = 'Modèle introuvable : ' + t.nom; });
+}
+function openMenu() {
+  for (const p of [...planes]) p.remove(); player = null; state = 'menu';
+  $('end').classList.add('hidden'); $('ui').classList.add('hidden'); $('menu').classList.remove('hidden'); if (engGain) engGain.gain.value = 0; showPlane(choice);
+}
+{
+  const box = $('chips'), groupes = [['Ton escadrille', k => PILOTABLES.includes(k)], ['Bombardiers alliés', k => TYPES[k].camp === 'a' && TYPES[k].role === 'bombardier'], ['Camp adverse', k => TYPES[k].camp === 'e']];
+  for (const [titre, f] of groupes) {
+    const l = document.createElement('span'); l.className = 'grp'; l.textContent = titre; box.appendChild(l);
+    for (const k of Object.keys(TYPES).filter(f)) { const c = document.createElement('button'); c.className = 'chip ' + (TYPES[k].camp === 'a' ? 'a' : 'e'); c.dataset.plane = k; c.textContent = TYPES[k].nom; c.addEventListener('click', () => showPlane(k)); box.appendChild(c); }
+  }
+}
 let ready = false;
 async function go() {
-  if (!ready) return;
+  if (!ready || !PILOTABLES.includes(choice)) return;
   muted = $('nosound').checked; tilt.inv = $('invp').checked; audioInit(); if (actx && actx.state === 'suspended') actx.resume();
   const okT = await enableTilt();
   try { if (navigator.wakeLock) navigator.wakeLock.request('screen').catch(() => { }); } catch (e) { }
-  start();
+  $('load').textContent = 'Chargement…';
+  try { await ensureModels([choice, ...ROUNDS[clamp((+params.get('manche') || 1) - 1, 0, ROUNDS.length - 1)].ennemis.map(d => d.t)]); } catch (e) { $('load').textContent = 'Erreur de chargement des modèles'; return; }
+  $('load').textContent = ''; start();
   // si aucun capteur ne répond, on affiche la manette tactile
   const touchDev = matchMedia('(pointer:coarse)').matches;
   setTimeout(() => { if (!tilt.ok && touchDev) { stick.on = true; document.body.classList.add('stick'); $('stick').classList.remove('hidden'); $('recal').classList.add('hidden'); flash(okT ? 'Capteur de mouvement muet : manette tactile' : 'Inclinaison refusée : manette tactile', 2600); } else if (tilt.ok) calibrate(); }, 900);
   if (!touchDev) $('recal').classList.add('hidden');
 }
-$('go').addEventListener('click', go); $('again').addEventListener('click', () => { start(); });
+$('go').addEventListener('click', go);
+$('again').addEventListener('click', () => { ensureModels([choice, ...ROUNDS[0].ennemis.map(d => d.t)]).then(start); });
+$('hangar').addEventListener('click', openMenu);
 
-const loader = new GLTFLoader();
-Promise.all(Object.keys(TYPES).map(k => new Promise((res, rej) => loader.load(`./modeles/${k}.glb`, g => {
-  g.scene.traverse(o => { if (o.isMesh) { o.frustumCulled = false; const ms = Array.isArray(o.material) ? o.material : [o.material]; for (const m of ms) { m.envMapIntensity = 1; if (/verre/.test(m.name)) { m.metalness = 0.9; m.roughness = 0.08; } } } });
-  if (CEL) toCel(g.scene);
-  models[k] = g.scene; res();
-}, undefined, rej)))).then(() => { ready = true; $('load').textContent = ''; window.__game.ready = true; if (VUE) { choice = VUE; muted = true; start(); state = 'vue'; $('ui').classList.add('hidden'); player.in.roll = 0; } else if (DEMO) { muted = true; start(); } })
-  .catch(e => { $('load').textContent = 'Erreur de chargement des modèles : ' + (e && e.message || e); });
+(async () => {
+  try {
+    await null; // laisse le reste du fichier s'installer
+    if (VUE) { choice = viewed = VUE; muted = true; await ensureModels([VUE]); ready = true; window.__game.ready = true; start(); state = 'vue'; $('ui').classList.add('hidden'); return; }
+    if (DEMO) { muted = true; if (params.get('avion') && PILOTABLES.includes(params.get('avion'))) choice = params.get('avion'); await ensureModels([choice, ...ROUNDS[clamp((+params.get('manche') || 1) - 1, 0, ROUNDS.length - 1)].ennemis.map(d => d.t)]); ready = true; window.__game.ready = true; start(); return; }
+    ready = true; $('load').textContent = ''; showPlane(params.get('avion') && TYPES[params.get('avion')] ? params.get('avion') : 'martinet'); window.__game.ready = true;
+  } catch (e) { $('load').textContent = 'Erreur de chargement des modèles : ' + (e && e.message || e); }
+})();
 
-window.__game = { ready: false, get state() { return state; }, get player() { return player; }, get planes() { return planes; }, get round() { return round; }, get charge() { return charge; }, get botte() { return botte; }, tilt, tryBotte, tryTurn, startTrick, setCharge: v => { charge = v; } };
+window.__game = { ready: false, get state() { return state; }, get player() { return player; }, get planes() { return planes; }, get round() { return round; }, get charge() { return charge; }, get botte() { return botte; }, tilt, tryBotte, tryTurn, startTrick, showPlane, get models() { return models; }, setCharge: v => { charge = v; } };
 requestAnimationFrame(frame);
