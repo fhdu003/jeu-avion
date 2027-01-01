@@ -9,7 +9,7 @@ const wrap = a => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a
 const $ = id => document.getElementById(id);
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const params = new URLSearchParams(location.search);
-const DEMO = params.has('demo'), VUE = params.get('vue');
+const DEMO = params.has('demo'), VUE = params.get('vue'), CEL = params.has('cel'); // ?cel=1 : essai de rendu façon dessin animé
 function rng(seed) { let s = seed >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
 
 // ---------------------------------------------------------------- types d'avions
@@ -49,15 +49,29 @@ const SUN = V(0.55, 0.62, 0.56).normalize();
 scene.add(new THREE.HemisphereLight(0xdcebff, 0x6f8fa0, 1.7));
 const sunLight = new THREE.DirectionalLight(0xfff1d6, 2.6); sunLight.position.copy(SUN); scene.add(sunLight);
 
+// rendu « cel-shading » (essai) : ombrage en aplats et contour noir
+const toonGrad = (() => { const t = new THREE.DataTexture(new Uint8Array([105, 105, 105, 255, 185, 185, 185, 255, 255, 255, 255, 255]), 3, 1, THREE.RGBAFormat); t.minFilter = t.magFilter = THREE.NearestFilter; t.needsUpdate = true; return t; })();
+const outlineMat = new THREE.ShaderMaterial({ side: THREE.BackSide, uniforms: { w: { value: 0.07 } },
+  vertexShader: 'uniform float w; void main(){ vec4 mv=modelViewMatrix*vec4(position+normal*w,1.0); gl_Position=projectionMatrix*mv; }',
+  fragmentShader: 'void main(){ gl_FragColor=vec4(0.05,0.06,0.09,1.0); }' });
+function toCel(root) {
+  const add = [];
+  root.traverse(o => { if (!o.isMesh) return; const m = o.material;
+    o.material = new THREE.MeshToonMaterial({ map: m.map || null, color: m.color, gradientMap: toonGrad });
+    if (/verre/.test(m.name)) o.material.color.set(0x274a66);
+    add.push(o); });
+  for (const o of add) { const ol = new THREE.Mesh(o.geometry, outlineMat); ol.frustumCulled = false; o.add(ol); }
+}
 // ciel
 const sky = new THREE.Mesh(new THREE.SphereGeometry(30000, 32, 16), new THREE.ShaderMaterial({
   side: THREE.BackSide, depthWrite: false, fog: false,
-  uniforms: { hor: { value: HORIZON }, zen: { value: ZENITH }, sun: { value: SUN } },
+  uniforms: { hor: { value: HORIZON }, zen: { value: ZENITH }, sun: { value: SUN }, cel: { value: CEL ? 1 : 0 } },
   vertexShader: 'varying vec3 d; void main(){ d=normalize(position); gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
-  fragmentShader: `varying vec3 d; uniform vec3 hor,zen,sun;
+  fragmentShader: `varying vec3 d; uniform vec3 hor,zen,sun; uniform float cel;
     void main(){ vec3 n=normalize(d); float h=clamp(n.y,0.0,1.0);
-      vec3 c=mix(hor,zen,pow(h,0.55)); if(n.y<0.0) c=mix(hor,vec3(0.16,0.33,0.45),clamp(-n.y*6.0,0.0,1.0));
-      float s=max(dot(n,sun),0.0); c+=vec3(1.0,0.85,0.6)*(pow(s,600.0)*3.0+pow(s,12.0)*0.22);
+      float hh=pow(h,0.55); if(cel>0.5) hh=floor(hh*7.0+0.5)/7.0;
+      vec3 c=mix(hor,zen,hh); if(n.y<0.0) c=mix(hor,vec3(0.16,0.33,0.45),clamp(-n.y*6.0,0.0,1.0));
+      float s=max(dot(n,sun),0.0); if(cel>0.5) c=mix(c,vec3(1.0,0.96,0.82),step(0.9985,s)+0.35*step(0.995,s)*(1.0-step(0.9985,s))); else c+=vec3(1.0,0.85,0.6)*(pow(s,600.0)*3.0+pow(s,12.0)*0.22);
       gl_FragColor=vec4(c,1.0);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
@@ -71,9 +85,9 @@ sky.renderOrder = -10; scene.add(sky);
 
 // mer
 const seaMat = new THREE.ShaderMaterial({
-  uniforms: { t: { value: 0 }, sun: { value: SUN }, hor: { value: HORIZON }, cam: { value: V() } },
+  uniforms: { t: { value: 0 }, sun: { value: SUN }, hor: { value: HORIZON }, cam: { value: V() }, cel: { value: CEL ? 1 : 0 } },
   vertexShader: 'varying vec3 wp; void main(){ vec4 w=modelMatrix*vec4(position,1.0); wp=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }',
-  fragmentShader: `varying vec3 wp; uniform float t; uniform vec3 sun,hor,cam;
+  fragmentShader: `varying vec3 wp; uniform float t,cel; uniform vec3 sun,hor,cam;
     float w(vec2 p,vec2 d,float f,float s){ float ph=dot(p,d)*f; return sin(ph+t*s)*(1.0-smoothstep(0.35,1.4,fwidth(ph))); }
     void main(){ vec2 p=wp.xz; float dist=length(wp-cam);
       vec2 g=vec2(0.0);
@@ -84,6 +98,7 @@ const seaMat = new THREE.ShaderMaterial({
       vec3 deep=vec3(0.015,0.09,0.19), shal=vec3(0.03,0.19,0.30);
       vec3 c=mix(deep,shal,clamp(0.5+0.45*(g.x+g.y),0.0,1.0)); c=mix(c,hor*0.9,fr*0.75);
       vec3 r=reflect(-v,n); float s=max(dot(r,sun),0.0); c+=vec3(1.0,0.9,0.7)*(pow(s,180.0)*0.6+pow(s,20.0)*0.08);
+      if(cel>0.5){ float q=g.x+g.y; c=mix(vec3(0.03,0.20,0.40),vec3(0.06,0.33,0.55),step(0.05,q)); c=mix(c,vec3(0.16,0.50,0.70),step(0.55,q)); c=mix(c,vec3(0.95,0.98,1.0),step(0.92,q)*(1.0-smoothstep(600.0,2500.0,dist))); }
       float f=smoothstep(1500.0,15000.0,dist); c=mix(c,hor,f);
       gl_FragColor=vec4(c,1.0);
       #include <tonemapping_fragment>
@@ -119,7 +134,7 @@ function makeIsland(x, z, R, Hh, p) {
   }
   for (let i = 0; i < rings; i++) for (let j = 0; j < segs; j++) { const a = i * segs + j, b = i * segs + (j + 1) % segs, d = a + segs, e = b + segs; idx.push(a, d, b, b, d, e); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx); g.computeVertexNormals();
-  scene.add(new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0, envMapIntensity: 0.2 })));
+  scene.add(new THREE.Mesh(g, CEL ? new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toonGrad }) : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0, envMapIntensity: 0.2 })));
 }
 makeIsland(900, -2600, 900, 330, 1.2); makeIsland(-2300, -900, 650, 210, 3.4); makeIsland(2600, 1300, 1100, 420, 5.1);
 makeIsland(-1400, 2800, 520, 150, 0.4); makeIsland(-3900, -3300, 780, 260, 2.2); makeIsland(3800, -3400, 450, 120, 4.4);
@@ -683,6 +698,7 @@ $('go').addEventListener('click', go); $('again').addEventListener('click', () =
 const loader = new GLTFLoader();
 Promise.all(Object.keys(TYPES).map(k => new Promise((res, rej) => loader.load(`./modeles/${k}.glb`, g => {
   g.scene.traverse(o => { if (o.isMesh) { o.frustumCulled = false; const ms = Array.isArray(o.material) ? o.material : [o.material]; for (const m of ms) { m.envMapIntensity = 1; if (/verre/.test(m.name)) { m.metalness = 0.9; m.roughness = 0.08; } } } });
+  if (CEL) toCel(g.scene);
   models[k] = g.scene; res();
 }, undefined, rej)))).then(() => { ready = true; $('load').textContent = ''; window.__game.ready = true; if (VUE) { choice = VUE; muted = true; start(); state = 'vue'; $('ui').classList.add('hidden'); player.in.roll = 0; } else if (DEMO) { muted = true; start(); } })
   .catch(e => { $('load').textContent = 'Erreur de chargement des modèles : ' + (e && e.message || e); });
