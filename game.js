@@ -83,7 +83,7 @@ const seaMat = new THREE.ShaderMaterial({
       vec3 v=normalize(cam-wp); float fr=pow(1.0-max(dot(n,v),0.0),4.0);
       vec3 deep=vec3(0.015,0.09,0.19), shal=vec3(0.03,0.19,0.30);
       vec3 c=mix(deep,shal,clamp(0.5+0.45*(g.x+g.y),0.0,1.0)); c=mix(c,hor*0.9,fr*0.75);
-      vec3 r=reflect(-v,n); float s=max(dot(r,sun),0.0); c+=vec3(1.0,0.9,0.7)*(pow(s,180.0)*1.6+pow(s,20.0)*0.12);
+      vec3 r=reflect(-v,n); float s=max(dot(r,sun),0.0); c+=vec3(1.0,0.9,0.7)*(pow(s,180.0)*0.6+pow(s,20.0)*0.08);
       float f=smoothstep(1500.0,15000.0,dist); c=mix(c,hor,f);
       gl_FragColor=vec4(c,1.0);
       #include <tonemapping_fragment>
@@ -195,7 +195,7 @@ function beep(f, dur, vol) { if (!actx || muted) return; const o = actx.createOs
 const models = {};
 const planes = [];
 let player = null;
-const _e = new THREE.Euler(0, 0, 0, 'YXZ');
+const _e = new THREE.Euler(0, 0, 0, 'YXZ'), _qa = new THREE.Quaternion(), _AX = V(1, 0, 0), _AY = V(0, 1, 0), _AZ = V(0, 0, 1);
 class Plane {
   constructor(typeKey, team) {
     this.type = TYPES[typeKey]; this.key = typeKey; this.team = team; this.isPlayer = false;
@@ -214,6 +214,31 @@ class Plane {
     _e.set(this.pitch, this.yaw, -this.bank, 'YXZ'); this.quat.setFromEuler(_e);
     this.fwd.set(0, 0, -1).applyQuaternion(this.quat); this.mesh.quaternion.copy(this.quat); this.mesh.position.copy(this.pos);
   }
+  // vol « réel » du joueur : le roulis incline l'avion, on vire en tirant sur le manche
+  flyReal(dt) {
+    const ty = this.type, inp = this.in, q = this.quat;
+    // roulis : l'inclinaison commandée est suivie par l'avion
+    const horiz = Math.cos(this.pitch);
+    const tb = inp.roll * 1.45;
+    const rr = clamp((tb - this.bank) * 4.2, -1, 1) * 2.7 * (0.75 + 0.25 * ty.turn) * clamp(horiz * 2.5, 0.12, 1);
+    _qa.setFromAxisAngle(_AZ, -rr * dt); q.multiply(_qa);
+    // tangage autour de l'axe des ailes
+    const auth = clamp((this.speed - 40) / (ty.cruise - 40), 0.25, 1.1) * (inp.brake ? 1.3 : 1);
+    this.pr = inp.pitch * (inp.pitch > 0 ? 0.64 : 0.4) * ty.turn * auth;
+    _qa.setFromAxisAngle(_AX, this.pr * dt); q.multiply(_qa);
+    // ce que fait la gravité : incliné sans tirer, l'avion glisse doucement du côté penché et le nez s'alourdit
+    const v = Math.max(this.speed, 70), sb = Math.sin(this.bank), cb = Math.cos(this.bank);
+    _qa.setFromAxisAngle(_AY, -9.81 * sb / v * 1.15 * Math.max(horiz, 0) * dt); q.premultiply(_qa);
+    let drop = 9.81 * (1 - Math.max(cb, 0)) / v * 0.8;
+    if (this.speed < 62) drop += (62 - this.speed) * 0.03;
+    if (this.pos.y > 2800) drop += 0.3;
+    if (drop > 0 && this.fwd.y > -0.97) { _d.crossVectors(this.fwd, _AY).normalize(); _qa.setFromAxisAngle(_d, -drop * dt); q.premultiply(_qa); }
+    q.normalize(); this.syncFromQuat();
+  }
+  syncFromQuat() {
+    _e.setFromQuaternion(this.quat, 'YXZ'); this.pitch = _e.x; this.yaw = _e.y; this.bank = -_e.z;
+    this.fwd.set(0, 0, -1).applyQuaternion(this.quat); this.mesh.quaternion.copy(this.quat); this.mesh.position.copy(this.pos);
+  }
   update(dt) {
     const ty = this.type, inp = this.in;
     for (const p of this.props) p.rotation.z += dt * 38;
@@ -227,6 +252,7 @@ class Plane {
     }
     if (this.stun > 0) { this.stun -= dt; inp.roll = 0; inp.pitch = clamp(-this.pitch, -0.3, 0.3); inp.fire = false; }
     if (this.invul > 0) this.invul -= dt;
+    if (this.real) this.flyReal(dt); else {
     // roulis et virage
     const tb = inp.roll * 1.26; this.bank += (tb - this.bank) * Math.min(1, dt * 3.4 * (0.7 + 0.3 * ty.turn));
     const tight = inp.brake ? 1.3 : 1;
@@ -237,6 +263,7 @@ class Plane {
     if (this.speed < 62) tp = Math.min(tp, -0.25); // décrochage doux
     if (this.pos.y > 2800) tp = Math.min(tp, -0.1);
     this.pitch += (tp - this.pitch) * Math.min(1, dt * 1.9 * ty.turn);
+    }
     // vitesse
     let vt = ty.cruise;
     if (inp.boost && this.boostE > 0.02) { vt = ty.vmax * 1.22; this.boostE = Math.max(0, this.boostE - dt / 5); } else this.boostE = Math.min(1, this.boostE + dt / 11);
@@ -244,10 +271,11 @@ class Plane {
     this.speed += (vt - this.speed) * dt * (inp.brake ? 0.9 : 0.55);
     this.speed -= 9.81 * Math.sin(this.pitch) * dt * 1.5;
     this.speed -= Math.abs(Math.sin(this.bank)) * dt * 3.5;
+    if (this.real) this.speed -= Math.abs(this.pr || 0) * 11 * dt; // tirer sur le manche coûte de la vitesse
     this.speed = clamp(this.speed, 45, ty.vmax * 1.5);
-    this.orient();
+    if (!this.real) this.orient();
     this.vel.copy(this.fwd).multiplyScalar(this.speed);
-    this.pos.addScaledVector(this.vel, dt);
+    this.pos.addScaledVector(this.vel, dt); this.mesh.position.copy(this.pos);
     // tir
     this.fireCd -= dt;
     if (inp.fire && this.fireCd <= 0 && this.stun <= 0) {
@@ -334,8 +362,8 @@ function readTilt(dt) {
   if (!tilt.ok || !tilt.raw) return false;
   const [xs, ys, zs] = screenVec();
   const rollA = Math.asin(clamp(xs, -1, 1)); const phi = Math.atan2(-zs, -ys);
-  let r = rollA / (30 * DEG), p = -wrap(phi - tilt.phi0) / (24 * DEG);
-  const dz = v => Math.abs(v) < 0.06 ? 0 : (v - Math.sign(v) * 0.06) / 0.94;
+  let r = rollA / (42 * DEG), p = -wrap(phi - tilt.phi0) / (22 * DEG);
+  const dz = v => Math.abs(v) < 0.05 ? 0 : (v - Math.sign(v) * 0.05) / 0.95;
   r = clamp(dz(r), -1, 1); p = clamp(dz(p), -1, 1); if (tilt.inv) p = -p;
   const k = Math.min(1, dt * 14); tilt.roll += (r - tilt.roll) * k; tilt.pitch += (p - tilt.pitch) * k;
   return true;
@@ -375,8 +403,8 @@ function demoInput(dt) { // pilote automatique pour les essais
   if (!t) { inp.roll = 0.2; inp.pitch = 0; return; }
   _aim.copy(t.pos).addScaledVector(t.vel, Math.min(t.pos.distanceTo(player.pos) / 700, 1)); _d.copy(_aim).sub(player.pos); const dist = _d.length();
   const dy = wrap(Math.atan2(-_d.x, -_d.z) - player.yaw), dp = Math.atan2(_d.y, Math.hypot(_d.x, _d.z));
-  inp.roll = clamp(-dy * 2.4, -1, 1); inp.pitch = clamp(dp / 0.95, -0.8, 0.8); inp.boost = dist > 700; inp.fire = player.fwd.angleTo(_d) < 0.05 && dist < 520;
-  if (player.pos.y < 200) inp.pitch = 0.7;
+  inp.roll = clamp(-dy * 1.6, -1, 1); inp.pitch = clamp(Math.abs(Math.sin(player.bank)) * Math.min(1, Math.abs(dy) * 2.5) + Math.cos(player.bank) * (dp - player.pitch) * 2.5, -1, 1); inp.boost = dist > 700; inp.fire = player.fwd.angleTo(_d) < 0.05 && dist < 520;
+  if (player.pos.y < 250 && player.pitch < 0.15) { inp.roll = 0; inp.pitch = Math.abs(player.bank) < 0.6 ? 0.9 : 0; }
   if (botteLevel() >= (DEMO && params.get('demo') ? +params.get('demo') : 2)) tryBotte();
 }
 
@@ -435,8 +463,8 @@ function spawnRound() {
 }
 function start() {
   for (const p of [...planes]) p.remove(); for (const b of bullets) b.on = false;
-  player = new Plane(choice, 0); player.isPlayer = true; player.pos.set(0, 650, 2400); player.yaw = 0; player.orient(); planes.push(player);
-  camPos.copy(player.pos).add(V(0, 3.4, 14.5)); charge = 0; botte = null; kills = 0; round = 0; roundT = 1.2; deadT = 0; target = null; state = 'play'; time = 0;
+  player = new Plane(choice, 0); player.isPlayer = true; player.real = true; player.pos.set(0, 650, 2400); player.yaw = 0; player.orient(); planes.push(player);
+  camPos.copy(player.pos).add(V(0, 3.4, 14.5)); camQ.copy(player.quat); charge = 0; botte = null; kills = 0; round = 0; roundT = 1.2; deadT = 0; target = null; state = 'play'; time = 0;
   $('menu').classList.add('hidden'); $('end').classList.add('hidden'); $('ui').classList.remove('hidden');
   calibrate();
 }
@@ -449,7 +477,7 @@ function finish(win) {
 
 // ---------------------------------------------------------------- caméra
 const camPos = V(), camLook = V(), _up = V(), _t = V();
-let camRoll = 0, camFov = 62;
+let camFov = 62; const camQ = new THREE.Quaternion();
 function updateCamera(dt) {
   if (VUE && player) { const a = +(params.get('a') || 35) * DEG, r = +(params.get('r') || 20); camera.up.set(0, 1, 0); camera.position.copy(player.pos).add(V(Math.sin(a) * r, +(params.get('h') || 6), Math.cos(a) * r)); camera.lookAt(player.pos); return; }
   if (!player) { const a = performance.now() / 9000; camera.position.set(Math.cos(a) * 2600, 520, Math.sin(a) * 2600); camera.lookAt(900, 150, -2600); return; }
@@ -457,13 +485,16 @@ function updateCamera(dt) {
     _t.copy(player.pos).add(botte.camOff); camPos.lerp(_t, Math.min(1, dt * 6)); camera.position.copy(camPos); camera.up.set(0, 1, 0); camera.lookAt(player.pos); camFov = lerp(camFov, 48, dt * 4);
   } else {
     const back = 14.5 + (player.speed - player.type.cruise) * 0.05;
-    _t.copy(player.pos).addScaledVector(player.fwd, -back).add(V(0, 3.4, 0));
-    camPos.lerp(_t, Math.min(1, dt * 9));
-    camera.position.copy(camPos);
-    if (shake > 0) { camera.position.add(V((Math.random() - .5) * shake * 1.2, (Math.random() - .5) * shake * 1.2, 0)); shake = Math.max(0, shake - dt * 2.2); }
-    camRoll = lerp(camRoll, player.bank * 0.45, Math.min(1, dt * 5));
-    _up.set(Math.sin(camRoll), Math.cos(camRoll), 0).applyAxisAngle(V(0, 1, 0), player.yaw);
-    camera.up.copy(_up); camLook.copy(player.pos).addScaledVector(player.fwd, 70).add(V(0, 2, 0)); camera.lookAt(camLook);
+    if (player.dying > 0 || !player.alive) { // avion perdu : la caméra ne tourne plus avec lui
+      _t.copy(player.pos).addScaledVector(player.fwd, -back * 1.6).add(V(0, 6, 0)); camPos.lerp(_t, Math.min(1, dt * 4));
+      camera.position.copy(camPos); camera.up.set(0, 1, 0); camera.lookAt(player.pos);
+    } else {
+      // l'avion reste droit à l'écran, c'est le paysage qui pivote ; un léger retard laisse voir les mouvements
+      camQ.slerp(player.quat, Math.min(1, dt * 11));
+      camPos.set(0, 3.4, back).applyQuaternion(camQ).add(player.pos); camera.position.copy(camPos);
+      if (shake > 0) { camera.position.add(V((Math.random() - .5) * shake * 1.2, (Math.random() - .5) * shake * 1.2, 0)); shake = Math.max(0, shake - dt * 2.2); }
+      camera.up.set(0, 1, 0).applyQuaternion(camQ); camLook.set(0, 2, -70).applyQuaternion(camQ).add(player.pos); camera.lookAt(camLook);
+    }
     camFov = lerp(camFov, 58 + clamp((player.speed - player.type.cruise) * 0.28, -4, 14), dt * 3);
   }
   if (Math.abs(camera.fov - camFov) > 0.05) { camera.fov = camFov; camera.updateProjectionMatrix(); }
@@ -532,7 +563,7 @@ function step(dt) {
   // joueur
   if (player.alive) {
     if (botte) updateBotte(dt);
-    else { if (player.dying <= 0) { DEMO ? demoInput(dt) : playerInput(dt); if (Math.hypot(player.pos.x, player.pos.z) > 7500) { const dy = wrap(Math.atan2(player.pos.x, player.pos.z) - player.yaw); player.in.roll = clamp(-dy * 2, -1, 1); } } player.update(dt); }
+    else { if (player.dying <= 0) { DEMO ? demoInput(dt) : playerInput(dt); if (Math.hypot(player.pos.x, player.pos.z) > 7500) { const dy = wrap(Math.atan2(player.pos.x, player.pos.z) - player.yaw); player.in.roll = clamp(-dy * 2, -1, 1) * 0.9; player.in.pitch = Math.abs(player.bank) > 0.5 ? 0.7 : 0; } } player.update(dt); }
   }
   for (const e of [...planes]) { if (e.team === 0) continue; if (e.dying <= 0) think(e, dt * ts, ts); e.update(dt * ts); }
   // charge de la botte
