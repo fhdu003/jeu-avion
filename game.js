@@ -223,7 +223,7 @@ class Plane {
     _qa.setFromAxisAngle(_AZ, -this.rr * dt); q.multiply(_qa);
     // tangage autour de l'axe des ailes
     const auth = clamp((this.speed - 40) / (ty.cruise - 40), 0.25, 1.1) * (inp.brake ? 1.3 : 1);
-    this.pr = inp.pitch * (inp.pitch > 0 ? 1.05 : 0.6) * ty.turn * auth;
+    this.pr = inp.pitch * (inp.pitch > 0 ? 1.25 : 0.75) * ty.turn * auth;
     _qa.setFromAxisAngle(_AX, this.pr * dt); q.multiply(_qa);
     // ce que fait la gravité : incliné sans tirer, l'avion glisse doucement du côté penché et le nez s'alourdit
     const v = Math.max(this.speed, 70), sb = Math.sin(this.bank), cb = Math.cos(this.bank);
@@ -361,10 +361,10 @@ function readTilt(dt) {
   if (!tilt.ok || !tilt.raw) return false;
   const [xs, ys, zs] = screenVec();
   const rollA = Math.asin(clamp(xs, -1, 1)); const phi = Math.atan2(-zs, -ys);
-  let r = rollA / (34 * DEG), p = -wrap(phi - tilt.phi0) / (22 * DEG);
+  let r = rollA / (34 * DEG), p = -wrap(phi - tilt.phi0) / (13 * DEG);
   const dz = (v, z) => Math.abs(v) < z ? 0 : (v - Math.sign(v) * z) / (1 - z);
   r = clamp(dz(r, 0.1), -1, 1); r = Math.sign(r) * Math.pow(Math.abs(r), 1.4); // doux près du neutre, franc en butée
-  p = clamp(dz(p, 0.05), -1, 1); if (tilt.inv) p = -p;
+  p = clamp(dz(p, 0.06), -1, 1); if (tilt.inv) p = -p;
   const k = Math.min(1, dt * 14); tilt.roll += (r - tilt.roll) * k; tilt.pitch += (p - tilt.pitch) * k;
   return true;
 }
