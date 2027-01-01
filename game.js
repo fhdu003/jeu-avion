@@ -234,7 +234,7 @@ class Plane {
     this.pos = V(); this.yaw = 0; this.pitch = 0; this.bank = 0; this.speed = this.type.cruise;
     this.quat = new THREE.Quaternion(); this.fwd = V(0, 0, -1); this.vel = V();
     this.hp = this.type.hp; this.alive = true; this.dying = 0;
-    this.in = { roll: 0, pitch: 0, boost: false, brake: false, fire: false };
+    this.in = { roll: 0, pitch: 0, yaw: 0, boost: false, brake: false, fire: false };
     this.fireCd = 0; this.gunI = 0; this.stun = 0; this.smokeT = 0; this.boostE = 1; this.invul = 0;
     this.ai = { mode: 'attack', t: 0, side: 1, skill: 0.6, cd: 4, press: 0, man: 'break', v: 0, ft: 0 }; this.as = null;
     this.mesh = models[typeKey].clone(true); this.props = [];
@@ -265,6 +265,8 @@ class Plane {
     const auth = clamp((this.speed - 40) / (ty.cruise - 40), 0.25, 1.1) * (inp.brake ? 1.3 : 1);
     this.pr = inp.pitch * (inp.pitch > 0 ? 1.25 : 0.75) * ty.turn * auth;
     _qa.setFromAxisAngle(_AX, this.pr * dt); q.multiply(_qa);
+    // palonnier : lacet à plat, pour corriger la visée sans incliner l'avion
+    if (inp.yaw) { this.yr = lerp(this.yr || 0, inp.yaw * 0.42 * auth, Math.min(1, dt * 8)); _qa.setFromAxisAngle(_AY, -this.yr * dt); q.multiply(_qa); } else this.yr = 0;
     // ce que fait la gravité : incliné sans tirer, l'avion glisse doucement du côté penché et le nez s'alourdit
     const v = Math.max(this.speed, 70), sb = Math.sin(this.bank), cb = Math.cos(this.bank);
     _qa.setFromAxisAngle(_AY, -9.81 * sb / v * 1.15 * Math.max(horiz, 0) * dt); q.premultiply(_qa);
@@ -289,7 +291,7 @@ class Plane {
       if (this.pos.y < terrainH(this.pos.x, this.pos.z) + 2 || this.dying <= 0) { explode(this.pos); noise(0.9, 180, 0.5, 'lowpass'); this.remove(); }
       return;
     }
-    if (this.stun > 0) { this.stun -= dt; inp.roll = 0; inp.pitch = 0; inp.fire = false; }
+    if (this.stun > 0) { this.stun -= dt; horiz(this); steer(this, _D.copy(_fh)); inp.fire = false; inp.boost = false; inp.brake = false; } // sonné : vol droit, ailes à plat
     if (this.invul > 0) this.invul -= dt;
     this.flyReal(dt);
     // vitesse
@@ -370,6 +372,7 @@ function think(e, dt, ts) {
   if (e.pos.y - gh < 210 + Math.max(0, -e.fwd.y) * 420) { steer(e, _D.copy(_fh).addScaledVector(_AY, 0.75)); return; }
   if (Math.hypot(e.pos.x, e.pos.z) > 7000) { steer(e, _D.set(-e.pos.x, 0, -e.pos.z).normalize().addScaledVector(_AY, 0.1)); return; }
   if (!player || !player.alive || player.dying > 0) { steer(e, _D.copy(_fh).addScaledVector(_rh, 0.35), 0.5); return; }
+  if (botte && botte.tgt === e) { steer(e, _D.copy(_fh)); return; } // visé par une botte : il se fige en ligne droite, le joueur arrive pile derrière
   ai.t -= dt; ai.cd -= dt;
   _d.copy(player.pos).sub(e.pos); const dist = _d.length();
   const behind = _d.dot(e.fwd) < 0;                       // le joueur est derrière moi
@@ -456,10 +459,11 @@ function readTilt(dt) {
   if (!tilt.ok || !tilt.raw) return false;
   const [xs, ys, zs] = screenVec();
   const rollA = Math.asin(clamp(xs, -1, 1)); const phi = Math.atan2(-zs, -ys);
-  let r = rollA / (34 * DEG), p = -wrap(phi - tilt.phi0) / (13 * DEG);
-  const dz = (v, z) => Math.abs(v) < z ? 0 : (v - Math.sign(v) * z) / (1 - z);
-  r = clamp(dz(r, 0.1), -1, 1); r = Math.sign(r) * Math.pow(Math.abs(r), 1.4); // doux près du neutre, franc en butée
-  p = clamp(dz(p, 0.06), -1, 1); if (tilt.inv) p = -p;
+  // zone neutre : rien ne bouge tant qu'on reste à moins de 5° en roulis et de 3,5° en tangage
+  const zone = (ang, dead, full) => Math.abs(ang) <= dead ? 0 : Math.sign(ang) * Math.min(1, (Math.abs(ang) - dead) / (full - dead));
+  let r = zone(rollA, 5 * DEG, 36 * DEG), p = zone(-wrap(phi - tilt.phi0), 3.5 * DEG, 16.5 * DEG);
+  r = Math.sign(r) * Math.pow(Math.abs(r), 1.4); // doux près du neutre, franc en butée
+  if (tilt.inv) p = -p;
   const k = Math.min(1, dt * 14); tilt.roll += (r - tilt.roll) * k; tilt.pitch += (p - tilt.pitch) * k;
   return true;
 }
@@ -473,6 +477,15 @@ async function enableTilt() {
   } catch (e) { return false; }
 }
 // manette tactile de secours
+const rudder = { x: 0, id: null };
+{ // petit manche de palonnier : correction fine à gauche ou à droite, à plat
+  const el = $('rudder'), knob = el.firstElementChild;
+  const mv = e => { const r = el.getBoundingClientRect(); rudder.x = clamp((e.clientX - r.left - r.width / 2) / (r.width / 2 - 24), -1, 1); knob.style.transform = `translateX(${rudder.x * (r.width / 2 - 26)}px)`; };
+  el.addEventListener('pointerdown', e => { e.preventDefault(); rudder.id = e.pointerId; try { el.setPointerCapture(e.pointerId); } catch (_) { } mv(e); });
+  el.addEventListener('pointermove', e => { if (e.pointerId === rudder.id) mv(e); });
+  const up = () => { rudder.id = null; rudder.x = 0; knob.style.transform = ''; };
+  el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up); el.addEventListener('lostpointercapture', up);
+}
 const stick = { on: false, x: 0, y: 0, id: null };
 {
   const el = $('stick'), knob = el.firstElementChild;
@@ -491,10 +504,11 @@ function playerInput(dt) {
   if (key.ArrowLeft || key.KeyA) r -= 1; if (key.ArrowRight || key.KeyD) r += 1;
   if (key.ArrowDown || key.KeyS) p += 1; if (key.ArrowUp || key.KeyW) p -= 1;
   inp.roll = clamp(r, -1, 1); inp.pitch = clamp(p, -1, 1);
+  inp.yaw = clamp(rudder.x + (key.KeyV ? 1 : 0) - (key.KeyC ? 1 : 0), -1, 1);
   inp.fire = touch.fire || !!key.Space; inp.boost = touch.boost || !!key.ShiftLeft || !!key.ShiftRight; inp.brake = touch.brake || !!key.ControlLeft || !!key.KeyX;
 }
 function demoInput(dt) { // pilote automatique pour les essais
-  const t = target, inp = player.in; inp.fire = false; inp.boost = false; inp.brake = false; horiz(player);
+  const t = target, inp = player.in; inp.fire = false; inp.boost = false; inp.brake = false; inp.yaw = 0; horiz(player);
   if (player.pos.y < 260 + Math.max(0, -player.fwd.y) * 400) { steer(player, _D.copy(_fh).addScaledVector(_AY, 0.75)); return; }
   if (!t) { steer(player, _D.copy(_fh).addScaledVector(_rh, 0.3), 0.5); return; }
   const dist = t.pos.distanceTo(player.pos);
@@ -543,8 +557,11 @@ function figPos(b, s, out) {
 // Fait avancer un avion le long de sa figure. L'avion s'incline tout seul : son dos suit la portance (accélération + gravité).
 function runFigure(pl, b, dt) {
   const tg = b.tgt, fig = b.fig; b.t += dt / b.dur; const s = Math.min(b.t, 1);
+  if (pl.isPlayer && tg.alive && tg.dying <= 0) { // la cible est ramenée à plat, cap figé, pour que l'arrivée soit pile dans sa queue
+    _e.set(0, tg.yaw, 0, 'YXZ'); _qt.setFromEuler(_e); tg.quat.slerp(_qt, Math.min(1, dt * 3.5)); tg.rr = 0; tg.pr = 0; tg.syncFromQuat();
+  }
   for (const p of pl.props) p.rotation.z += dt * 38 * (p.userData.spin || 1);
-  _E.copy(tg.pos).addScaledVector(tg.fwd, -b.back).add(V(0, 4, 0));
+  _E.copy(tg.pos).addScaledVector(tg.fwd, -b.back).add(V(0, 1.5, 0));
   b.Fh.set(_E.x - b.P0.x, 0, _E.z - b.P0.z); if (b.Fh.lengthSq() < 1) b.Fh.set(b.F0.x, 0, b.F0.z); b.Fh.normalize(); b.Rh.crossVectors(b.Fh, _AY).normalize();
   const L = b.P0.distanceTo(_E) * 0.6 + 40; _m0.copy(b.F0).multiplyScalar(L); _m1.copy(tg.fwd).multiplyScalar(L);
   const e = 0.012, sa = Math.max(0, s - e), sc = Math.min(1, s + e), h = (sc - sa) / 2;
@@ -564,13 +581,13 @@ function runFigure(pl, b, dt) {
   }
   b.prevRight.copy(_rt); _upv.crossVectors(_rt, _fw).normalize();
   _mb.makeBasis(_rt, _upv, _fw.clone().negate()); _qp.setFromRotationMatrix(_mb);
-  _e.set(clamp(tg.pitch, -0.5, 0.5), tg.yaw, 0, 'YXZ'); _qt.setFromEuler(_e);
+  if (pl.isPlayer) _qt.copy(tg.quat); else { _e.set(clamp(tg.pitch, -0.5, 0.5), tg.yaw, 0, 'YXZ'); _qt.setFromEuler(_e); } // le joueur finit exactement dans l'axe de sa cible
   pl.quat.copy(b.q0).slerp(_qp, sm(0, 0.12, s)).slerp(_qt, sm(0.86, 1, s));
   figPos(b, s, _pb); _pb.y = Math.max(_pb.y, Math.max(0, terrainH(_pb.x, _pb.z)) + 40);
   pl.pos.copy(_pb); pl.syncFromQuat();
   if (Math.random() < 0.8) puff(pl.pos, 0xffffff, 3, 0.7, V(), 6, 0.35);
   if (b.t >= 1 || !tg.alive) {
-    if (tg.alive) pl.quat.copy(_qt); pl.syncFromQuat(); pl.speed = Math.max(tg.speed * 1.03, pl.type.cruise * 0.9); pl.vel.copy(pl.fwd).multiplyScalar(pl.speed); pl.rr = 0; pl.pr = 0;
+    if (tg.alive) pl.quat.copy(_qt); pl.syncFromQuat(); pl.speed = pl.isPlayer ? tg.speed : Math.max(tg.speed * 1.03, pl.type.cruise * 0.9); pl.vel.copy(pl.fwd).multiplyScalar(pl.speed); pl.rr = 0; pl.pr = 0;
     return true;
   }
   return false;
@@ -587,13 +604,13 @@ function tryBotte() {
   const lv = botteLevel(); if (lv < 1 || !target || !target.alive || target.dying > 0) return;
   if (target.trick) { flash('Il manœuvre : contre-le par un demi-tour', 1400); return; }
   target.auto = null;
-  botte = newFigure(player, target, pickFigure(lv, player), [0, 230, 150, 90][lv]); botte.lv = lv;
+  botte = newFigure(player, target, pickFigure(lv, player), [0, 200, 120, 60][lv]); botte.lv = lv;
   charge = 0; player.invul = botte.dur + 0.6; player.in.fire = false;
   flash(botte.fig.nom, 1500); beep(520, 0.12, 0.2); setTimeout(() => beep(780, 0.2, 0.2), 110);
 }
 function updateBotte(dt) {
   const b = botte, tg = b.tgt;
-  if (runFigure(player, b, dt)) { if (tg.alive) { tg.stun = 1.1 + 0.45 * b.lv; tg.ai.press = 0; tg.ai.cd = Math.max(tg.ai.cd, 7); } camQ.copy(player.quat); botte = null; }
+  if (runFigure(player, b, dt)) { if (tg.alive) { tg.stun = [0, 1.6, 2.4, 3.4][b.lv] * (tg.as ? 0.5 : 1); tg.ai.press = 0; tg.ai.cd = Math.max(tg.ai.cd, 7); tg.ai.mode = 'attack'; tg.auto = null; } camQ.copy(player.quat); botte = null; }
 }
 
 // ---------------------------------------------------------------- partie
