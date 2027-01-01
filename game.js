@@ -378,7 +378,8 @@ function think(e, dt, ts) {
   // l'as a sa propre botte : trop longtemps dans sa queue, il se retrouve dans la tienne
   if (e.as) {
     ai.press = threat && dist < 400 ? ai.press + dt : Math.max(0, ai.press - dt * 0.5);
-    if (ai.press > 1.6 && ai.cd <= 0 && ts > 0.9 && player.invul <= 0) { startTrick(e); return; }
+    if (e.stun > 0 || botte || player.auto) ai.press = 0;
+    else if (ai.press > 1.6 && ai.cd <= 0 && ts > 0.9 && player.invul <= 0) { startTrick(e); return; }
   }
   if (ai.mode === 'attack') {
     if (threat) {
@@ -387,7 +388,7 @@ function think(e, dt, ts) {
       ai.t = ai.man === 'splitS' ? 1.9 : 1.8 + Math.random() * 1.8; ai.side = Math.random() < 0.5 ? 1 : -1; ai.v = Math.random() * 0.6 - 0.2; ai.ft = 1.1;
     } else if (dist < 130 && !behind) { ai.mode = 'extend'; ai.t = st.extend + Math.random(); }
   } else if (ai.t <= 0) {
-    if (ai.mode === 'extend' && st.zoom && dist > 300 && (e.cool || 0) <= 0) e.auto = { ph: 0, t: 0, acc: 0, dir: Math.random() < 0.5 ? 1 : -1 }; // demi-tour pour revenir
+    if (ai.mode === 'extend' && st.zoom && dist > 300 && (e.cool || 0) <= 0 && !(botte && botte.tgt === e)) e.auto = { ph: 0, t: 0, acc: 0, dir: Math.random() < 0.5 ? 1 : -1 }; // demi-tour pour revenir
     ai.mode = 'attack';
   }
   const g = 0.62 + 0.38 * ai.skill; // les meilleurs pilotes tirent plus fort sur le manche
@@ -578,18 +579,21 @@ function tryTurn() {
   if (state !== 'play' || botte || !player || !player.alive || player.dying > 0 || player.auto || player.cool > 0) return;
   const side = Math.random() < 0.5 ? 1 : -1, F0 = V(player.fwd.x, 0, player.fwd.z).normalize(), right = V().crossVectors(F0, V(0, 1, 0)).normalize();
   player.auto = { ph: 0, t: 0, acc: 0, dir: side, camOff: V().addScaledVector(right, side * 30).add(V(0, 5, 0)).addScaledVector(F0, 6) };
-  player.invul = 3.2; player.in.fire = false; flash('Demi-tour', 1400); beep(520, 0.12, 0.2); setTimeout(() => beep(780, 0.2, 0.2), 110);
+  let casse = false; for (const e of planes) if (e.trick) { e.trick = null; e.ai.cd = 12; e.ai.press = 0; e.invul = 0; e.speed = Math.max(e.speed, e.type.cruise * 0.9); e.vel.copy(e.fwd).multiplyScalar(e.speed); casse = true; }
+  player.invul = 3.2; player.in.fire = false; flash(casse ? 'Demi-tour : botte adverse esquivée' : 'Demi-tour', 1500); beep(520, 0.12, 0.2); setTimeout(() => beep(780, 0.2, 0.2), 110);
 }
 function tryBotte() {
   if (state !== 'play' || botte || !player || !player.alive || player.dying > 0 || player.auto) return;
-  const lv = botteLevel(); if (lv < 1 || !target || !target.alive || target.dying > 0 || target.trick) return;
+  const lv = botteLevel(); if (lv < 1 || !target || !target.alive || target.dying > 0) return;
+  if (target.trick) { flash('Il manœuvre : contre-le par un demi-tour', 1400); return; }
+  target.auto = null;
   botte = newFigure(player, target, pickFigure(lv, player), [0, 230, 150, 90][lv]); botte.lv = lv;
   charge = 0; player.invul = botte.dur + 0.6; player.in.fire = false;
   flash(botte.fig.nom, 1500); beep(520, 0.12, 0.2); setTimeout(() => beep(780, 0.2, 0.2), 110);
 }
 function updateBotte(dt) {
   const b = botte, tg = b.tgt;
-  if (runFigure(player, b, dt)) { if (tg.alive) tg.stun = 1.1 + 0.45 * b.lv; camQ.copy(player.quat); botte = null; }
+  if (runFigure(player, b, dt)) { if (tg.alive) { tg.stun = 1.1 + 0.45 * b.lv; tg.ai.press = 0; tg.ai.cd = Math.max(tg.ai.cd, 7); } camQ.copy(player.quat); botte = null; }
 }
 
 // ---------------------------------------------------------------- partie
