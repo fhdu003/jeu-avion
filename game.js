@@ -17,7 +17,7 @@ const TYPES = {
   martinet: { nom: 'Martinet', cruise: 118, vmax: 150, turn: 1.0, hp: 100, dmg: 7, rof: 0.075, guns: [[1.9, -0.27, -2.1], [-1.9, -0.27, -2.1], [2.25, -0.26, -2.1], [-2.25, -0.26, -2.1]] },
   busard: { nom: 'Busard', cruise: 110, vmax: 142, turn: 0.8, hp: 160, dmg: 7, rof: 0.055, guns: [[2.0, -0.26, -2.0], [-2.0, -0.26, -2.0], [2.35, -0.24, -2.0], [-2.35, -0.24, -2.0], [2.7, -0.22, -2.0], [-2.7, -0.22, -2.0]] },
   gerfaut: { nom: 'Gerfaut', cruise: 112, vmax: 146, turn: 0.72, hp: 120, dmg: 3, rof: 0.1, guns: [[0.15, 0.05, -3.5], [-0.15, 0.05, -3.5]] },
-  effraie: { nom: 'Effraie', cruise: 122, vmax: 158, turn: 0.98, hp: 150, dmg: 4, rof: 0.085, guns: [[0.12, -0.05, -4.4], [-0.12, -0.05, -4.4]] },
+  effraie: { nom: 'Effraie', cruise: 122, vmax: 158, turn: 0.98, hp: 190, dmg: 4, rof: 0.085, guns: [[0.12, -0.05, -4.4], [-0.12, -0.05, -4.4]] },
 };
 const ROUNDS = [
   { titre: 'Manche 1', sous: 'Un Gerfaut en approche', ennemis: [{ t: 'gerfaut', skill: 0.55 }] },
@@ -204,7 +204,7 @@ class Plane {
     this.hp = this.type.hp; this.alive = true; this.dying = 0;
     this.in = { roll: 0, pitch: 0, boost: false, brake: false, fire: false };
     this.fireCd = 0; this.gunI = 0; this.stun = 0; this.smokeT = 0; this.boostE = 1; this.invul = 0;
-    this.ai = { mode: 'attack', t: 0, jink: 1, skill: 0.6 }; this.as = null;
+    this.ai = { mode: 'attack', t: 0, side: 1, skill: 0.6, cd: 4, press: 0, man: 'break', v: 0, ft: 0 }; this.as = null;
     this.mesh = models[typeKey].clone(true); this.props = [];
     this.mesh.traverse(o => { if (o.name && /helice/i.test(o.name) && !(o.parent && /helice/i.test(o.parent.name))) this.props.push(o); });
     for (const p of this.props) { const d = new THREE.Mesh(new THREE.CircleGeometry(1.55, 20), new THREE.MeshBasicMaterial({ color: 0x222222, transparent: true, opacity: 0.1, side: THREE.DoubleSide, depthWrite: false })); d.position.z = this.key === 'effraie' ? 0.16 : -0.16; p.add(d); }
@@ -222,7 +222,7 @@ class Plane {
       const a = this.auto; this.pr = 0; this.rr = 0;
       if (a.ph === 0) { const d = clamp(-this.bank * 7, -4.5, 4.5); _qa.setFromAxisAngle(_AZ, -d * dt); q.multiply(_qa); a.t += dt; if (Math.abs(this.bank) < 0.06 || a.t > 1.2) a.ph = 1; }
       else if (a.ph === 1) { const st = Math.min(1.75 * dt, Math.PI - a.acc); _qa.setFromAxisAngle(_AX, st); q.multiply(_qa); a.acc += st; if (a.acc >= Math.PI - 1e-4) { a.ph = 2; a.acc = 0; } }
-      else { const st = Math.min(4.4 * dt, Math.PI - a.acc); _qa.setFromAxisAngle(_AZ, -st * a.dir); q.multiply(_qa); a.acc += st; if (a.acc >= Math.PI - 1e-4) { this.auto = null; this.cool = 4; q.normalize(); camQ.copy(q); } }
+      else { const st = Math.min(4.4 * dt, Math.PI - a.acc); _qa.setFromAxisAngle(_AZ, -st * a.dir); q.multiply(_qa); a.acc += st; if (a.acc >= Math.PI - 1e-4) { this.auto = null; this.cool = 4; q.normalize(); if (this.isPlayer) camQ.copy(q); } }
       q.normalize(); this.syncFromQuat(); return;
     }
     // roulis : on commande la vitesse de roulis, l'avion garde son inclinaison quand on revient au neutre
@@ -257,20 +257,9 @@ class Plane {
       if (this.pos.y < terrainH(this.pos.x, this.pos.z) + 2 || this.dying <= 0) { explode(this.pos); noise(0.9, 180, 0.5, 'lowpass'); this.remove(); }
       return;
     }
-    if (this.stun > 0) { this.stun -= dt; inp.roll = 0; inp.pitch = clamp(-this.pitch, -0.3, 0.3); inp.fire = false; }
+    if (this.stun > 0) { this.stun -= dt; inp.roll = 0; inp.pitch = 0; inp.fire = false; }
     if (this.invul > 0) this.invul -= dt;
-    if (this.real) this.flyReal(dt); else {
-    // roulis et virage
-    const tb = inp.roll * 1.26; this.bank += (tb - this.bank) * Math.min(1, dt * 4.2 * (0.7 + 0.3 * ty.turn));
-    const tight = inp.brake ? 1.3 : 1;
-    const om = 9.81 * Math.tan(clamp(this.bank, -1.3, 1.3)) / Math.max(this.speed, 70) * 2.5 * ty.turn * tight;
-    this.yaw -= om * dt;
-    // tangage
-    let tp = inp.pitch * 0.95;
-    if (this.speed < 62) tp = Math.min(tp, -0.25); // décrochage doux
-    if (this.pos.y > 2800) tp = Math.min(tp, -0.1);
-    this.pitch += (tp - this.pitch) * Math.min(1, dt * 2.4 * ty.turn);
-    }
+    this.flyReal(dt);
     // vitesse
     let vt = ty.cruise;
     if (inp.boost && this.boostE > 0.02) { vt = ty.vmax * 1.22; this.boostE = Math.max(0, this.boostE - dt / 5); } else this.boostE = Math.min(1, this.boostE + dt / 11);
@@ -278,10 +267,9 @@ class Plane {
     this.speed += (vt - this.speed) * dt * (inp.brake ? 0.9 : 0.55);
     this.speed -= 9.81 * Math.sin(this.pitch) * dt * 1.5;
     this.speed -= Math.abs(Math.sin(this.bank)) * dt * 3.5;
-    if (this.real) this.speed -= Math.abs(this.pr || 0) * 7.5 * dt;
+    this.speed -= Math.abs(this.pr || 0) * 7.5 * dt;
     if (this.auto) this.speed = Math.max(this.speed, 82); // tirer sur le manche coûte de la vitesse
     this.speed = clamp(this.speed, 45, ty.vmax * 1.5);
-    if (!this.real) this.orient();
     this.vel.copy(this.fwd).multiplyScalar(this.speed);
     this.pos.addScaledVector(this.vel, dt); this.mesh.position.copy(this.pos);
     // tir
@@ -305,32 +293,88 @@ class Plane {
 }
 
 // ---------------------------------------------------------------- IA
-const _d = V(), _aim = V();
+const _d = V(), _aim = V(), _l = V(), _D = V(), _fh = V(), _rh = V(), _qi = new THREE.Quaternion();
+// Pilote un avion vers une direction : il roule pour amener la cible « au-dessus » du nez, puis tire sur le manche.
+function steer(pl, D, gain = 1) {
+  _l.copy(D).normalize().applyQuaternion(_qi.copy(pl.quat).invert());
+  const f = -_l.z, off = Math.atan2(Math.hypot(_l.x, _l.y), f), rollErr = Math.atan2(_l.x, _l.y), w = clamp(off / 0.3, 0, 1);
+  pl.in.roll = clamp((rollErr * w - pl.bank * (1 - w) * 0.7) * 1.5, -1, 1);
+  const al = Math.cos(rollErr);
+  pl.in.pitch = clamp(off < 0.3 ? Math.atan2(_l.y, Math.max(f, 0.01)) * 5 : (al > 0.25 ? Math.min(1, off * 2.5) * al : 0.12), -1, 1) * gain;
+  return off;
+}
+const STYLES = {
+  gerfaut: { evade: ['break', 'break', 'splitS'], extend: 2.8, zoom: true },   // lourd : passe, s'éloigne en montant, revient
+  effraie: { evade: ['scissors', 'barrel', 'climb', 'break'], extend: 1.0, zoom: false }, // agile : reste au contact
+  def: { evade: ['break', 'scissors'], extend: 1.6, zoom: false },
+};
+function horiz(pl) { _fh.set(pl.fwd.x, 0, pl.fwd.z); if (_fh.lengthSq() < 1e-4) _fh.set(0, 0, -1); _fh.normalize(); _rh.crossVectors(_fh, _AY).normalize(); }
 function think(e, dt, ts) {
-  const ai = e.ai, inp = e.in; if (!player || !player.alive || player.dying > 0) { inp.roll = 0.3; inp.pitch = 0; inp.fire = false; return; }
-  ai.t -= dt;
+  const ai = e.ai, inp = e.in, st = STYLES[e.key] || STYLES.def;
+  inp.boost = false; inp.brake = false; inp.fire = false;
+  if (e.auto) return;
+  horiz(e);
+  // sécurité d'abord : relief, mer, plafond, zone
+  const gh = Math.max(0, terrainH(e.pos.x + e.fwd.x * 380, e.pos.z + e.fwd.z * 380), terrainH(e.pos.x, e.pos.z));
+  if (e.pos.y - gh < 210 + Math.max(0, -e.fwd.y) * 420) { steer(e, _D.copy(_fh).addScaledVector(_AY, 0.75)); return; }
+  if (Math.hypot(e.pos.x, e.pos.z) > 7000) { steer(e, _D.set(-e.pos.x, 0, -e.pos.z).normalize().addScaledVector(_AY, 0.1)); return; }
+  if (!player || !player.alive || player.dying > 0) { steer(e, _D.copy(_fh).addScaledVector(_rh, 0.35), 0.5); return; }
+  ai.t -= dt; ai.cd -= dt;
   _d.copy(player.pos).sub(e.pos); const dist = _d.length();
   const behind = _d.dot(e.fwd) < 0;                       // le joueur est derrière moi
-  const pFacing = player.fwd.dot(_d) < -0.75 * dist;       // et pointe vers moi
-  if (ai.mode === 'attack' && behind && pFacing && dist < 520) { ai.mode = 'evade'; ai.t = 2.2 + Math.random() * 2.5; ai.jink = Math.random() < 0.5 ? 1 : -1; ai.jt = 0; }
-  else if (ai.mode === 'attack' && dist < 110) { ai.mode = 'extend'; ai.t = 1.6 + Math.random(); }
-  else if (ai.mode !== 'attack' && ai.t <= 0) ai.mode = 'attack';
-  inp.boost = false; inp.brake = false; inp.fire = false;
+  const pFacing = player.fwd.dot(_d) < -0.8 * dist;        // et pointe vers moi
+  const threat = behind && pFacing && dist < 560;
+  // l'as a sa propre botte : trop longtemps dans sa queue, il se retrouve dans la tienne
+  if (e.as) {
+    ai.press = threat && dist < 400 ? ai.press + dt : Math.max(0, ai.press - dt * 0.5);
+    if (ai.press > 1.6 && ai.cd <= 0 && ts > 0.9 && player.invul <= 0) { startTrick(e); return; }
+  }
   if (ai.mode === 'attack') {
-    _aim.copy(player.pos).addScaledVector(player.vel, Math.min(dist / 700, 1.2)); _d.copy(_aim).sub(e.pos);
-    const dy = wrap(Math.atan2(-_d.x, -_d.z) - e.yaw), dp = Math.atan2(_d.y, Math.hypot(_d.x, _d.z));
-    inp.roll = clamp(-dy * 2.2, -1, 1) * (0.55 + 0.45 * ai.skill); inp.pitch = clamp(dp / 0.95, -0.8, 0.8);
-    inp.boost = dist > 900; inp.brake = Math.abs(dy) > 1.2 && ai.skill > 0.7;
-    const ang = e.fwd.angleTo(_d);
-    inp.fire = ang < (0.03 + 0.03 * ai.skill) && dist < 430 && dist > 90 && ts > 0.9;
+    if (threat) {
+      ai.mode = 'evade'; ai.man = st.evade[Math.floor(Math.random() * st.evade.length)];
+      if (ai.man === 'splitS' && e.pos.y - gh < 600) ai.man = 'break';
+      ai.t = ai.man === 'splitS' ? 1.9 : 1.8 + Math.random() * 1.8; ai.side = Math.random() < 0.5 ? 1 : -1; ai.v = Math.random() * 0.6 - 0.2; ai.ft = 1.1;
+    } else if (dist < 130 && !behind) { ai.mode = 'extend'; ai.t = st.extend + Math.random(); }
+  } else if (ai.t <= 0) {
+    if (ai.mode === 'extend' && st.zoom && dist > 300 && (e.cool || 0) <= 0) e.auto = { ph: 0, t: 0, acc: 0, dir: Math.random() < 0.5 ? 1 : -1 }; // demi-tour pour revenir
+    ai.mode = 'attack';
+  }
+  const g = 0.62 + 0.38 * ai.skill; // les meilleurs pilotes tirent plus fort sur le manche
+  if (ai.mode === 'attack') {
+    const tl = dist / (620 + e.speed);
+    _aim.copy(player.pos).addScaledVector(player.vel, tl * (dist < 700 ? 1 : 0.4)); _D.copy(_aim).sub(e.pos);
+    const off = steer(e, _D, g);
+    inp.boost = dist > 800 || (off < 0.5 && dist > 450);
+    inp.brake = ai.skill > 0.7 && ((off > 1.1 && dist < 500) || (dist < 220 && e.speed > player.speed + 8));
+    inp.fire = off < (0.035 + 0.03 * ai.skill) && dist < 430 && dist > 80 && ts > 0.9;
   } else if (ai.mode === 'evade') {
-    ai.jt = (ai.jt || 0) - dt; if (ai.jt <= 0) { ai.jink *= -1; ai.jt = 1.1 + Math.random() * 1.6 / (0.5 + ai.skill); }
-    inp.roll = ai.jink * (0.7 + 0.3 * ai.skill); inp.pitch = Math.sin(performance.now() / 700 + e.ai.ph) * 0.45; inp.boost = ai.skill > 0.7;
-  } else { inp.roll = ai.jink * 0.25; inp.pitch = 0.25; inp.boost = true; }
-  // sécurité : relief, plafond, zone
-  const gh = terrainH(e.pos.x + e.fwd.x * 350, e.pos.z + e.fwd.z * 350);
-  if (e.pos.y - Math.max(gh, 0) < 190 || e.pos.y < 150) inp.pitch = 0.75;
-  if (e.pos.y > 2300) inp.pitch = Math.min(inp.pitch, -0.2);
+    if (ai.man === 'scissors') { ai.ft -= dt; if (ai.ft <= 0) { ai.side *= -1; ai.ft = 1.0 + Math.random() * 0.6; } }
+    if (ai.man === 'barrel') { inp.roll = ai.side; inp.pitch = 0.6 * g; }
+    else if (ai.man === 'splitS') steer(e, _D.copy(_fh).multiplyScalar(-0.7).addScaledVector(_AY, -1), g);
+    else if (ai.man === 'climb') { steer(e, _D.copy(_fh).multiplyScalar(0.5).addScaledVector(_AY, 0.75).addScaledVector(_rh, ai.side * 0.6), g); inp.boost = true; }
+    else steer(e, _D.copy(_fh).multiplyScalar(0.12).addScaledVector(_rh, ai.side).addScaledVector(_AY, ai.v), g);
+    if (ai.man !== 'climb') inp.boost = ai.skill > 0.7;
+  } else { steer(e, _D.copy(_fh).addScaledVector(_AY, st.zoom ? 0.32 : 0.04).addScaledVector(_rh, ai.side * 0.08), g); inp.boost = true; }
+}
+// botte de l'as : une figure qui l'amène derrière le joueur
+const _E2 = V(), _p2 = V(), _n0 = V(), _n1 = V();
+function startTrick(e) {
+  e.trick = { t: 0, dur: 1.9, P0: e.pos.clone(), F0: e.fwd.clone(), prev: e.pos.clone(), side: Math.random() < 0.5 ? 1 : -1 };
+  e.ai.cd = 17; e.ai.press = 0; e.ai.mode = 'attack'; e.invul = 2.2;
+  flash(`${e.as} déclenche une botte !`, 1800); beep(330, 0.3, 0.22); setTimeout(() => beep(250, 0.35, 0.22), 160);
+}
+function updateTrick(e, dt) {
+  const b = e.trick; b.t += dt / b.dur; const t = Math.min(b.t, 1);
+  for (const p of e.props) p.rotation.z += dt * 38;
+  _E2.copy(player.pos).addScaledVector(player.fwd, -190).add(V(0, 6, 0));
+  const L = b.P0.distanceTo(_E2) * 1.1 + 80; _n0.copy(b.F0).multiplyScalar(L); _n1.copy(player.fwd).multiplyScalar(L);
+  const t2 = t * t, t3 = t2 * t;
+  _p2.set(0, 0, 0).addScaledVector(b.P0, 2 * t3 - 3 * t2 + 1).addScaledVector(_n0, t3 - 2 * t2 + t).addScaledVector(_E2, -2 * t3 + 3 * t2).addScaledVector(_n1, t3 - t2);
+  _p2.y += Math.sin(Math.PI * t) * 90; _p2.y = Math.max(_p2.y, terrainH(_p2.x, _p2.z) + 50);
+  _d.copy(_p2).sub(b.prev); if (_d.length() > 0.01) { e.yaw = Math.atan2(-_d.x, -_d.z); e.pitch = Math.atan2(_d.y, Math.hypot(_d.x, _d.z)); }
+  e.bank = b.side * 2 * Math.PI * t * t * (3 - 2 * t); b.prev.copy(_p2); e.pos.copy(_p2); e.orient();
+  if (Math.random() < 0.8) puff(e.pos, 0xffffff, 3, 0.7, V(), 6, 0.35);
+  if (b.t >= 1 || !player.alive) { e.yaw = player.yaw; e.pitch = clamp(player.pitch, -0.5, 0.5); e.bank = 0; e.speed = Math.max(player.speed * 1.02, e.type.cruise * 0.9); e.orient(); e.vel.copy(e.fwd).multiplyScalar(e.speed); e.trick = null; }
 }
 
 // ---------------------------------------------------------------- entrées
@@ -409,13 +453,13 @@ function playerInput(dt) {
   inp.fire = touch.fire || !!key.Space; inp.boost = touch.boost || !!key.ShiftLeft || !!key.ShiftRight; inp.brake = touch.brake || !!key.ControlLeft || !!key.KeyX;
 }
 function demoInput(dt) { // pilote automatique pour les essais
-  const t = target; const inp = player.in; inp.fire = false; inp.boost = false; inp.brake = false;
-  if (!t) { inp.roll = 0.2; inp.pitch = 0; return; }
-  _aim.copy(t.pos).addScaledVector(t.vel, Math.min(t.pos.distanceTo(player.pos) / 700, 1)); _d.copy(_aim).sub(player.pos); const dist = _d.length();
-  const dy = wrap(Math.atan2(-_d.x, -_d.z) - player.yaw), dp = Math.atan2(_d.y, Math.hypot(_d.x, _d.z));
-  inp.roll = clamp((clamp(-dy * 1.6, -1, 1) * 1.4 - player.bank) * 1.6, -1, 1); inp.pitch = clamp(Math.abs(Math.sin(player.bank)) * Math.min(1, Math.abs(dy) * 2.5) + Math.cos(player.bank) * (dp - player.pitch) * 2.5, -1, 1); inp.boost = dist > 700; inp.fire = player.fwd.angleTo(_d) < 0.05 && dist < 520;
-  if (player.pos.y < 250 && player.pitch < 0.15) { inp.roll = clamp(-player.bank * 1.6, -1, 1); inp.pitch = Math.abs(player.bank) < 0.6 ? 0.9 : 0; }
-  if (botteLevel() >= (DEMO && params.get('demo') ? +params.get('demo') : 2)) tryBotte();
+  const t = target, inp = player.in; inp.fire = false; inp.boost = false; inp.brake = false; horiz(player);
+  if (player.pos.y < 260 + Math.max(0, -player.fwd.y) * 400) { steer(player, _D.copy(_fh).addScaledVector(_AY, 0.75)); return; }
+  if (!t) { steer(player, _D.copy(_fh).addScaledVector(_rh, 0.3), 0.5); return; }
+  const dist = t.pos.distanceTo(player.pos);
+  _aim.copy(t.pos).addScaledVector(t.vel, dist / (620 + player.speed)); const off = steer(player, _D.copy(_aim).sub(player.pos));
+  inp.boost = dist > 700; inp.fire = off < 0.05 && dist < 520;
+  if (botteLevel() >= (+params.get('demo') || 2)) tryBotte();
 }
 
 // ---------------------------------------------------------------- botte secrète
@@ -479,7 +523,7 @@ function spawnRound() {
 }
 function start() {
   for (const p of [...planes]) p.remove(); for (const b of bullets) b.on = false;
-  player = new Plane(choice, 0); player.isPlayer = true; player.real = true; player.pos.set(0, 650, 2400); player.yaw = 0; player.orient(); planes.push(player);
+  player = new Plane(choice, 0); player.isPlayer = true; player.pos.set(0, 650, 2400); player.yaw = 0; player.orient(); planes.push(player);
   camPos.copy(player.pos).add(V(0, 3.4, 14.5)); camQ.copy(player.quat); charge = 0; botte = null; kills = 0; round = 0; roundT = 1.2; deadT = 0; target = null; state = 'play'; time = 0;
   $('menu').classList.add('hidden'); $('end').classList.add('hidden'); $('ui').classList.remove('hidden');
   calibrate();
@@ -581,9 +625,9 @@ function step(dt) {
   // joueur
   if (player.alive) {
     if (botte) updateBotte(dt);
-    else { if (player.dying <= 0) { DEMO ? demoInput(dt) : playerInput(dt); if (Math.hypot(player.pos.x, player.pos.z) > 7500) { const dy = wrap(Math.atan2(player.pos.x, player.pos.z) - player.yaw); player.in.roll = clamp((clamp(-dy * 2, -1, 1) * 1.2 - player.bank) * 1.6, -1, 1); player.in.pitch = Math.abs(player.bank) > 0.5 ? 0.7 : 0; } } player.update(dt); }
+    else { if (player.dying <= 0) { DEMO ? demoInput(dt) : playerInput(dt); if (Math.hypot(player.pos.x, player.pos.z) > 7500) steer(player, _D.set(-player.pos.x, 0, -player.pos.z).normalize().addScaledVector(_AY, 0.1)); } player.update(dt); }
   }
-  for (const e of [...planes]) { if (e.team === 0) continue; if (e.dying <= 0) think(e, dt * ts, ts); e.update(dt * ts); }
+  for (const e of [...planes]) { if (e.team === 0) continue; if (e.trick && e.dying <= 0) { updateTrick(e, dt * ts); continue; } if (e.dying <= 0) think(e, dt * ts, ts); e.update(dt * ts); }
   // charge de la botte
   if (target && player.alive && !botte) { const d = target.pos.distanceTo(player.pos); if (d < 420) charge = Math.min(3, charge + dt / 2.6); else charge = Math.max(0, charge - dt * 0.18); const lv = botteLevel(); if (lv > (step.lv || 0)) beep(440 + lv * 160, 0.1, 0.12); step.lv = lv; } else if (!botte) { charge = Math.max(0, charge - dt * 0.18); step.lv = botteLevel(); }
   // balles
@@ -643,5 +687,5 @@ Promise.all(Object.keys(TYPES).map(k => new Promise((res, rej) => loader.load(`.
 }, undefined, rej)))).then(() => { ready = true; $('load').textContent = ''; window.__game.ready = true; if (VUE) { choice = VUE; muted = true; start(); state = 'vue'; $('ui').classList.add('hidden'); player.in.roll = 0; } else if (DEMO) { muted = true; start(); } })
   .catch(e => { $('load').textContent = 'Erreur de chargement des modèles : ' + (e && e.message || e); });
 
-window.__game = { ready: false, get state() { return state; }, get player() { return player; }, get planes() { return planes; }, get round() { return round; }, get charge() { return charge; }, get botte() { return botte; }, tilt, tryBotte, tryTurn, setCharge: v => { charge = v; } };
+window.__game = { ready: false, get state() { return state; }, get player() { return player; }, get planes() { return planes; }, get round() { return round; }, get charge() { return charge; }, get botte() { return botte; }, tilt, tryBotte, tryTurn, startTrick, setCharge: v => { charge = v; } };
 requestAnimationFrame(frame);
