@@ -217,14 +217,13 @@ class Plane {
   // vol « réel » du joueur : le roulis incline l'avion, on vire en tirant sur le manche
   flyReal(dt) {
     const ty = this.type, inp = this.in, q = this.quat;
-    // roulis : l'inclinaison commandée est suivie par l'avion
+    // roulis : on commande la vitesse de roulis, l'avion garde son inclinaison quand on revient au neutre
     const horiz = Math.cos(this.pitch);
-    const tb = inp.roll * 1.45;
-    const rr = clamp((tb - this.bank) * 4.2, -1, 1) * 2.7 * (0.75 + 0.25 * ty.turn) * clamp(horiz * 2.5, 0.12, 1);
-    _qa.setFromAxisAngle(_AZ, -rr * dt); q.multiply(_qa);
+    this.rr = lerp(this.rr || 0, inp.roll * 3.3 * (0.7 + 0.3 * ty.turn), Math.min(1, dt * 9));
+    _qa.setFromAxisAngle(_AZ, -this.rr * dt); q.multiply(_qa);
     // tangage autour de l'axe des ailes
     const auth = clamp((this.speed - 40) / (ty.cruise - 40), 0.25, 1.1) * (inp.brake ? 1.3 : 1);
-    this.pr = inp.pitch * (inp.pitch > 0 ? 0.64 : 0.4) * ty.turn * auth;
+    this.pr = inp.pitch * (inp.pitch > 0 ? 1.05 : 0.6) * ty.turn * auth;
     _qa.setFromAxisAngle(_AX, this.pr * dt); q.multiply(_qa);
     // ce que fait la gravité : incliné sans tirer, l'avion glisse doucement du côté penché et le nez s'alourdit
     const v = Math.max(this.speed, 70), sb = Math.sin(this.bank), cb = Math.cos(this.bank);
@@ -254,15 +253,15 @@ class Plane {
     if (this.invul > 0) this.invul -= dt;
     if (this.real) this.flyReal(dt); else {
     // roulis et virage
-    const tb = inp.roll * 1.26; this.bank += (tb - this.bank) * Math.min(1, dt * 3.4 * (0.7 + 0.3 * ty.turn));
+    const tb = inp.roll * 1.26; this.bank += (tb - this.bank) * Math.min(1, dt * 4.2 * (0.7 + 0.3 * ty.turn));
     const tight = inp.brake ? 1.3 : 1;
-    const om = 9.81 * Math.tan(clamp(this.bank, -1.3, 1.3)) / Math.max(this.speed, 70) * 1.75 * ty.turn * tight;
+    const om = 9.81 * Math.tan(clamp(this.bank, -1.3, 1.3)) / Math.max(this.speed, 70) * 2.5 * ty.turn * tight;
     this.yaw -= om * dt;
     // tangage
     let tp = inp.pitch * 0.95;
     if (this.speed < 62) tp = Math.min(tp, -0.25); // décrochage doux
     if (this.pos.y > 2800) tp = Math.min(tp, -0.1);
-    this.pitch += (tp - this.pitch) * Math.min(1, dt * 1.9 * ty.turn);
+    this.pitch += (tp - this.pitch) * Math.min(1, dt * 2.4 * ty.turn);
     }
     // vitesse
     let vt = ty.cruise;
@@ -271,7 +270,7 @@ class Plane {
     this.speed += (vt - this.speed) * dt * (inp.brake ? 0.9 : 0.55);
     this.speed -= 9.81 * Math.sin(this.pitch) * dt * 1.5;
     this.speed -= Math.abs(Math.sin(this.bank)) * dt * 3.5;
-    if (this.real) this.speed -= Math.abs(this.pr || 0) * 11 * dt; // tirer sur le manche coûte de la vitesse
+    if (this.real) this.speed -= Math.abs(this.pr || 0) * 7.5 * dt; // tirer sur le manche coûte de la vitesse
     this.speed = clamp(this.speed, 45, ty.vmax * 1.5);
     if (!this.real) this.orient();
     this.vel.copy(this.fwd).multiplyScalar(this.speed);
@@ -362,9 +361,10 @@ function readTilt(dt) {
   if (!tilt.ok || !tilt.raw) return false;
   const [xs, ys, zs] = screenVec();
   const rollA = Math.asin(clamp(xs, -1, 1)); const phi = Math.atan2(-zs, -ys);
-  let r = rollA / (42 * DEG), p = -wrap(phi - tilt.phi0) / (22 * DEG);
-  const dz = v => Math.abs(v) < 0.05 ? 0 : (v - Math.sign(v) * 0.05) / 0.95;
-  r = clamp(dz(r), -1, 1); p = clamp(dz(p), -1, 1); if (tilt.inv) p = -p;
+  let r = rollA / (34 * DEG), p = -wrap(phi - tilt.phi0) / (22 * DEG);
+  const dz = (v, z) => Math.abs(v) < z ? 0 : (v - Math.sign(v) * z) / (1 - z);
+  r = clamp(dz(r, 0.1), -1, 1); r = Math.sign(r) * Math.pow(Math.abs(r), 1.4); // doux près du neutre, franc en butée
+  p = clamp(dz(p, 0.05), -1, 1); if (tilt.inv) p = -p;
   const k = Math.min(1, dt * 14); tilt.roll += (r - tilt.roll) * k; tilt.pitch += (p - tilt.pitch) * k;
   return true;
 }
@@ -403,8 +403,8 @@ function demoInput(dt) { // pilote automatique pour les essais
   if (!t) { inp.roll = 0.2; inp.pitch = 0; return; }
   _aim.copy(t.pos).addScaledVector(t.vel, Math.min(t.pos.distanceTo(player.pos) / 700, 1)); _d.copy(_aim).sub(player.pos); const dist = _d.length();
   const dy = wrap(Math.atan2(-_d.x, -_d.z) - player.yaw), dp = Math.atan2(_d.y, Math.hypot(_d.x, _d.z));
-  inp.roll = clamp(-dy * 1.6, -1, 1); inp.pitch = clamp(Math.abs(Math.sin(player.bank)) * Math.min(1, Math.abs(dy) * 2.5) + Math.cos(player.bank) * (dp - player.pitch) * 2.5, -1, 1); inp.boost = dist > 700; inp.fire = player.fwd.angleTo(_d) < 0.05 && dist < 520;
-  if (player.pos.y < 250 && player.pitch < 0.15) { inp.roll = 0; inp.pitch = Math.abs(player.bank) < 0.6 ? 0.9 : 0; }
+  inp.roll = clamp((clamp(-dy * 1.6, -1, 1) * 1.4 - player.bank) * 1.6, -1, 1); inp.pitch = clamp(Math.abs(Math.sin(player.bank)) * Math.min(1, Math.abs(dy) * 2.5) + Math.cos(player.bank) * (dp - player.pitch) * 2.5, -1, 1); inp.boost = dist > 700; inp.fire = player.fwd.angleTo(_d) < 0.05 && dist < 520;
+  if (player.pos.y < 250 && player.pitch < 0.15) { inp.roll = clamp(-player.bank * 1.6, -1, 1); inp.pitch = Math.abs(player.bank) < 0.6 ? 0.9 : 0; }
   if (botteLevel() >= (DEMO && params.get('demo') ? +params.get('demo') : 2)) tryBotte();
 }
 
@@ -563,7 +563,7 @@ function step(dt) {
   // joueur
   if (player.alive) {
     if (botte) updateBotte(dt);
-    else { if (player.dying <= 0) { DEMO ? demoInput(dt) : playerInput(dt); if (Math.hypot(player.pos.x, player.pos.z) > 7500) { const dy = wrap(Math.atan2(player.pos.x, player.pos.z) - player.yaw); player.in.roll = clamp(-dy * 2, -1, 1) * 0.9; player.in.pitch = Math.abs(player.bank) > 0.5 ? 0.7 : 0; } } player.update(dt); }
+    else { if (player.dying <= 0) { DEMO ? demoInput(dt) : playerInput(dt); if (Math.hypot(player.pos.x, player.pos.z) > 7500) { const dy = wrap(Math.atan2(player.pos.x, player.pos.z) - player.yaw); player.in.roll = clamp((clamp(-dy * 2, -1, 1) * 1.2 - player.bank) * 1.6, -1, 1); player.in.pitch = Math.abs(player.bank) > 0.5 ? 0.7 : 0; } } player.update(dt); }
   }
   for (const e of [...planes]) { if (e.team === 0) continue; if (e.dying <= 0) think(e, dt * ts, ts); e.update(dt * ts); }
   // charge de la botte
