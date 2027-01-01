@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // ---------------------------------------------------------------- utilitaires
 const DEG = Math.PI / 180;
@@ -9,15 +10,15 @@ const wrap = a => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a
 const $ = id => document.getElementById(id);
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const params = new URLSearchParams(location.search);
-const DEMO = params.has('demo'), VUE = params.get('vue'), CEL = params.has('cel'); // ?cel=1 : essai de rendu façon dessin animé
+const DEMO = params.has('demo'), VUE = params.get('vue'), CEL = !params.has('reel'); // cel-shading par défaut ; ?reel=1 pour l'ancien rendu
 function rng(seed) { let s = seed >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
 
 // ---------------------------------------------------------------- types d'avions
 const TYPES = {
-  martinet: { nom: 'Martinet', cruise: 118, vmax: 150, turn: 1.0, hp: 100, dmg: 7, rof: 0.075, guns: [[1.9, -0.27, -2.1], [-1.9, -0.27, -2.1], [2.25, -0.26, -2.1], [-2.25, -0.26, -2.1]] },
-  busard: { nom: 'Busard', cruise: 110, vmax: 142, turn: 0.8, hp: 160, dmg: 7, rof: 0.055, guns: [[2.0, -0.26, -2.0], [-2.0, -0.26, -2.0], [2.35, -0.24, -2.0], [-2.35, -0.24, -2.0], [2.7, -0.22, -2.0], [-2.7, -0.22, -2.0]] },
-  gerfaut: { nom: 'Gerfaut', cruise: 112, vmax: 146, turn: 0.72, hp: 120, dmg: 3, rof: 0.1, guns: [[0.15, 0.05, -3.5], [-0.15, 0.05, -3.5]] },
-  effraie: { nom: 'Effraie', cruise: 122, vmax: 158, turn: 0.98, hp: 190, dmg: 4, rof: 0.085, guns: [[0.12, -0.05, -4.4], [-0.12, -0.05, -4.4]] },
+  martinet: { nom: 'Martinet', cruise: 118, vmax: 150, turn: 1.0, hp: 100, dmg: 7, rof: 0.075, guns: [[0.09, 0, -5.3], [-0.09, 0, -5.3], [0.17, -0.1, -5.05], [-0.17, -0.1, -5.05]] },
+  busard: { nom: 'Busard', cruise: 110, vmax: 142, turn: 0.8, hp: 160, dmg: 7, rof: 0.055, guns: [[0.11, 0.02, -4.5], [-0.11, 0.02, -4.5], [0.2, -0.12, -4.3], [-0.2, -0.12, -4.3], [0, 0.16, -4.8]] },
+  gerfaut: { nom: 'Gerfaut', cruise: 112, vmax: 146, turn: 0.72, hp: 120, dmg: 3, rof: 0.1, guns: [[2.0, -0.31, -1.8], [-2.0, -0.31, -1.8], [2.35, -0.3, -1.7], [-2.35, -0.3, -1.7]] },
+  effraie: { nom: 'Effraie', cruise: 122, vmax: 158, turn: 0.98, hp: 190, dmg: 4, rof: 0.085, guns: [[0.1, 0, -3.75], [-0.1, 0, -3.75], [0.19, -0.1, -3.55], [-0.19, -0.1, -3.55]] },
 };
 const ROUNDS = [
   { titre: 'Manche 1', sous: 'Un Gerfaut en approche', ennemis: [{ t: 'gerfaut', skill: 0.55 }] },
@@ -56,11 +57,13 @@ const outlineMat = new THREE.ShaderMaterial({ side: THREE.BackSide, uniforms: { 
   fragmentShader: 'void main(){ gl_FragColor=vec4(0.05,0.06,0.09,1.0); }' });
 function toCel(root) {
   const add = [];
-  root.traverse(o => { if (!o.isMesh) return; const m = o.material;
+  root.traverse(o => { if (!o.isMesh) return; const m = o.material, verre = /verre/.test(m.name);
     o.material = new THREE.MeshToonMaterial({ map: m.map || null, color: m.color, gradientMap: toonGrad });
-    if (/verre/.test(m.name)) o.material.color.set(0x274a66);
-    add.push(o); });
-  for (const o of add) { const ol = new THREE.Mesh(o.geometry, outlineMat); ol.frustumCulled = false; o.add(ol); }
+    if (verre) { o.material.color.set(0x9fd4ea); o.material.transparent = true; o.material.opacity = 0.5; o.material.depthWrite = false; o.renderOrder = 2; } else add.push(o); });
+  for (const o of add) { // coque noire retournée, gonflée le long de normales lissées pour un trait continu
+    let g = o.geometry.clone(); g.deleteAttribute('normal'); g.deleteAttribute('uv'); if (g.attributes.uv1) g.deleteAttribute('uv1');
+    g = mergeVertices(g, 1e-3); g.computeVertexNormals();
+    const ol = new THREE.Mesh(g, outlineMat); ol.frustumCulled = false; o.add(ol); }
 }
 // ciel
 const sky = new THREE.Mesh(new THREE.SphereGeometry(30000, 32, 16), new THREE.ShaderMaterial({
@@ -98,7 +101,12 @@ const seaMat = new THREE.ShaderMaterial({
       vec3 deep=vec3(0.015,0.09,0.19), shal=vec3(0.03,0.19,0.30);
       vec3 c=mix(deep,shal,clamp(0.5+0.45*(g.x+g.y),0.0,1.0)); c=mix(c,hor*0.9,fr*0.75);
       vec3 r=reflect(-v,n); float s=max(dot(r,sun),0.0); c+=vec3(1.0,0.9,0.7)*(pow(s,180.0)*0.6+pow(s,20.0)*0.08);
-      if(cel>0.5){ float q=g.x+g.y; c=mix(vec3(0.03,0.20,0.40),vec3(0.06,0.33,0.55),step(0.05,q)); c=mix(c,vec3(0.16,0.50,0.70),step(0.55,q)); c=mix(c,vec3(0.95,0.98,1.0),step(0.92,q)*(1.0-smoothstep(600.0,2500.0,dist))); }
+      if(cel>0.5){ // mer en aplats : grandes nappes de couleur et petites crêtes d'écume près de l'avion
+        vec2 a=p*0.012; float q=sin(a.x+t*0.25)*sin(a.y*1.3-t*0.2)+0.6*sin(a.x*2.3-a.y*1.7+t*0.4)*sin(a.x*1.1+a.y*2.6-t*0.3);
+        q*=1.0-smoothstep(1500.0,5500.0,dist);
+        c=vec3(0.05,0.27,0.50); c=mix(c,vec3(0.09,0.37,0.61),step(0.25,q)); c=mix(c,vec3(0.03,0.20,0.42),step(0.3,-q));
+        vec2 b2=p*0.05; float w2=sin(b2.x+t*0.8)*sin(b2.y*1.2+t*0.6)*sin((b2.x+b2.y)*0.7-t*0.5);
+        c=mix(c,vec3(0.93,0.97,1.0),step(0.8,w2)*(1.0-smoothstep(300.0,1800.0,dist))); }
       float f=smoothstep(1500.0,15000.0,dist); c=mix(c,hor,f);
       gl_FragColor=vec4(c,1.0);
       #include <tonemapping_fragment>
@@ -222,7 +230,7 @@ class Plane {
     this.ai = { mode: 'attack', t: 0, side: 1, skill: 0.6, cd: 4, press: 0, man: 'break', v: 0, ft: 0 }; this.as = null;
     this.mesh = models[typeKey].clone(true); this.props = [];
     this.mesh.traverse(o => { if (o.name && /helice/i.test(o.name) && !(o.parent && /helice/i.test(o.parent.name))) this.props.push(o); });
-    for (const p of this.props) { const d = new THREE.Mesh(new THREE.CircleGeometry(1.55, 20), new THREE.MeshBasicMaterial({ color: 0x222222, transparent: true, opacity: 0.1, side: THREE.DoubleSide, depthWrite: false })); d.position.z = this.key === 'effraie' ? 0.16 : -0.16; p.add(d); }
+    for (const p of this.props) { const d = new THREE.Mesh(new THREE.CircleGeometry(1.55, 20), new THREE.MeshBasicMaterial({ color: 0x222222, transparent: true, opacity: 0.1, side: THREE.DoubleSide, depthWrite: false })); p.add(d); p.userData.spin = /_B$/.test(p.name) ? -1 : 1; }
     scene.add(this.mesh);
   }
   orient() {
@@ -263,7 +271,7 @@ class Plane {
   }
   update(dt) {
     const ty = this.type, inp = this.in;
-    for (const p of this.props) p.rotation.z += dt * 38;
+    for (const p of this.props) p.rotation.z += dt * 38 * (p.userData.spin || 1);
     if (this.dying > 0) { // chute
       this.dying -= dt; this.pitch = lerp(this.pitch, -1.1, dt * 0.8); this.bank += dt * 2.4; this.speed = lerp(this.speed, 90, dt);
       this.orient(); this.pos.addScaledVector(this.fwd, this.speed * dt); this.pos.y -= dt * 25;
@@ -371,25 +379,14 @@ function think(e, dt, ts) {
     if (ai.man !== 'climb') inp.boost = ai.skill > 0.7;
   } else { steer(e, _D.copy(_fh).addScaledVector(_AY, st.zoom ? 0.32 : 0.04).addScaledVector(_rh, ai.side * 0.08), g); inp.boost = true; }
 }
-// botte de l'as : une figure qui l'amène derrière le joueur
-const _E2 = V(), _p2 = V(), _n0 = V(), _n1 = V();
+// botte de l'as : une des figures du joueur, qui l'amène derrière lui
 function startTrick(e) {
-  e.trick = { t: 0, dur: 1.9, P0: e.pos.clone(), F0: e.fwd.clone(), prev: e.pos.clone(), side: Math.random() < 0.5 ? 1 : -1 };
-  e.ai.cd = 17; e.ai.press = 0; e.ai.mode = 'attack'; e.invul = 2.2;
-  flash(`${e.as} déclenche une botte !`, 1800); beep(330, 0.3, 0.22); setTimeout(() => beep(250, 0.35, 0.22), 160);
+  e.trick = newFigure(e, player, pickFigure(2, e), 190);
+  e.ai.cd = 17; e.ai.press = 0; e.ai.mode = 'attack'; e.invul = e.trick.dur + 0.4;
+  flash(`${e.as} : ${e.trick.fig.nom} !`, 1900); beep(330, 0.3, 0.22); setTimeout(() => beep(250, 0.35, 0.22), 160);
 }
 function updateTrick(e, dt) {
-  const b = e.trick; b.t += dt / b.dur; const t = Math.min(b.t, 1);
-  for (const p of e.props) p.rotation.z += dt * 38;
-  _E2.copy(player.pos).addScaledVector(player.fwd, -190).add(V(0, 6, 0));
-  const L = b.P0.distanceTo(_E2) * 1.1 + 80; _n0.copy(b.F0).multiplyScalar(L); _n1.copy(player.fwd).multiplyScalar(L);
-  const t2 = t * t, t3 = t2 * t;
-  _p2.set(0, 0, 0).addScaledVector(b.P0, 2 * t3 - 3 * t2 + 1).addScaledVector(_n0, t3 - 2 * t2 + t).addScaledVector(_E2, -2 * t3 + 3 * t2).addScaledVector(_n1, t3 - t2);
-  _p2.y += Math.sin(Math.PI * t) * 90; _p2.y = Math.max(_p2.y, terrainH(_p2.x, _p2.z) + 50);
-  _d.copy(_p2).sub(b.prev); if (_d.length() > 0.01) { e.yaw = Math.atan2(-_d.x, -_d.z); e.pitch = Math.atan2(_d.y, Math.hypot(_d.x, _d.z)); }
-  e.bank = b.side * 2 * Math.PI * t * t * (3 - 2 * t); b.prev.copy(_p2); e.pos.copy(_p2); e.orient();
-  if (Math.random() < 0.8) puff(e.pos, 0xffffff, 3, 0.7, V(), 6, 0.35);
-  if (b.t >= 1 || !player.alive) { e.yaw = player.yaw; e.pitch = clamp(player.pitch, -0.5, 0.5); e.bank = 0; e.speed = Math.max(player.speed * 1.02, e.type.cruise * 0.9); e.orient(); e.vel.copy(e.fwd).multiplyScalar(e.speed); e.trick = null; }
+  if (runFigure(e, e.trick, dt) || !player.alive) { e.trick = null; }
 }
 
 // ---------------------------------------------------------------- entrées
@@ -480,7 +477,75 @@ function demoInput(dt) { // pilote automatique pour les essais
 // ---------------------------------------------------------------- botte secrète
 let charge = 0, target = null, botte = null, kills = 0;
 const botteLevel = () => Math.floor(charge + 1e-6);
-const FIGURES = ['', 'Tonneau barriqué', 'Chandelle', 'Boucle de l\'as'];
+// Neuf figures réelles, trois par niveau. Chacune déforme la trajectoire qui mène derrière la cible :
+// f = décalage vers l'avant, r = sur le côté, u = vers le haut (en mètres), s va de 0 à 1.
+const PI = Math.PI, sq = s => Math.sin(PI * s) ** 2, env = s => Math.sin(PI * s), sm = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+const FIGS = [
+  { id: 'yoyoHaut', nom: 'Yo-yo haut', lv: 1, dur: 2.0, roll: s => 1.9 * sq(s), f: (s, o) => { o.u = 80 * sq(s); o.r = 24 * Math.sin(2 * PI * s) * env(s); } },
+  { id: 'yoyoBas', nom: 'Yo-yo bas', lv: 1, dur: 2.0, low: true, f: (s, o) => { o.u = -60 * sq(s); o.r = -24 * Math.sin(2 * PI * s) * env(s); } },
+  { id: 'barrique', nom: 'Tonneau barriqué', lv: 1, dur: 1.9, ori: 'plan', roll: s => -2 * PI * s, f: (s, o) => { o.r = 32 * Math.sin(2 * PI * s); o.u = 32 * (1 - Math.cos(2 * PI * s)); } },
+  { id: 'chandelle', nom: 'Chandelle', lv: 2, dur: 2.3, f: (s, o) => { o.u = 125 * sq(s); o.r = 75 * sq(s); } },
+  { id: 'huit', nom: 'Huit paresseux', lv: 2, dur: 2.5, f: (s, o) => { o.u = 55 * Math.sin(2 * PI * s) * env(s); o.r = 80 * sq(s); } },
+  { id: 'deporte', nom: 'Tonneau déporté', lv: 2, dur: 2.3, ori: 'plan', roll: s => -2 * PI * s, f: (s, o) => { o.r = 70 * Math.sin(2 * PI * s); o.u = 70 * (1 - Math.cos(2 * PI * s)); } },
+  { id: 'boucle', nom: 'Boucle', lv: 3, dur: 2.7, ori: 'plan', f: (s, o, b) => { o.f = b.R * Math.sin(2 * PI * s); o.u = b.R * (1 - Math.cos(2 * PI * s)); } },
+  { id: 'avalanche', nom: 'Avalanche', lv: 3, dur: 3.0, ori: 'plan', roll: s => 2 * PI * sm(0.36, 0.64, s), f: (s, o, b) => { o.f = b.R * Math.sin(2 * PI * s); o.u = b.R * (1 - Math.cos(2 * PI * s)); } },
+  { id: 'renversement', nom: 'Renversement', lv: 3, dur: 3.0, pivot: true, f: (s, o, b) => { o.u = 190 * Math.pow(sq(s), 0.8); o.f = b.D0 / (2 * PI) * Math.sin(2 * PI * s) * 0.98; } },
+];
+const lastFig = {};
+function pickFigure(lv, pl) {
+  let pool = FIGS.filter(f => f.lv === lv); const lowAlt = pl.pos.y - Math.max(0, terrainH(pl.pos.x, pl.pos.z)) < 280;
+  if (lowAlt) pool = pool.filter(f => !f.low);
+  const key = lv + (pl.isPlayer ? 'p' : 'e'); const p2 = pool.filter(f => f.id !== lastFig[key]); if (p2.length) pool = p2;
+  const f = (DEMO && params.get('fig') && FIGS.find(x => x.id === params.get('fig'))) || pool[Math.floor(Math.random() * pool.length)]; lastFig[key] = f.id; return f;
+}
+function newFigure(pl, tgt, fig, back) {
+  const side = Math.random() < 0.5 ? 1 : -1, F0 = pl.fwd.clone(), fh = V(F0.x, 0, F0.z).normalize(), right = V().crossVectors(fh, _AY).normalize();
+  const D0 = Math.max(120, Math.hypot(tgt.pos.x - pl.pos.x, tgt.pos.z - pl.pos.z));
+  return { t: 0, dur: fig.dur, fig, tgt, back, side, P0: pl.pos.clone(), F0, q0: pl.quat.clone(), D0, R: Math.max(85, D0 / (2 * PI) * 1.25), Fh: V(), Rh: V(), prevRight: right.clone(),
+    camOff: V().addScaledVector(right, side * 19).add(V(0, 5, 0)).addScaledVector(fh, -8) };
+}
+const _E = V(), _m0 = V(), _m1 = V(), _pa = V(), _pb = V(), _pc = V(), _fw = V(), _ac = V(), _U = V(), _rt = V(), _upv = V(), _mb = new THREE.Matrix4(), _qp = new THREE.Quaternion(), _qt = new THREE.Quaternion(), _off = { f: 0, r: 0, u: 0 };
+function figPos(b, s, out) {
+  const s2 = s * s, s3 = s2 * s;
+  out.set(0, 0, 0).addScaledVector(b.P0, 2 * s3 - 3 * s2 + 1).addScaledVector(_m0, s3 - 2 * s2 + s).addScaledVector(_E, -2 * s3 + 3 * s2).addScaledVector(_m1, s3 - s2);
+  _off.f = _off.r = _off.u = 0; b.fig.f(s, _off, b);
+  out.addScaledVector(b.Fh, _off.f).addScaledVector(b.Rh, _off.r * b.side); out.y += _off.u; return out;
+}
+// Fait avancer un avion le long de sa figure. L'avion s'incline tout seul : son dos suit la portance (accélération + gravité).
+function runFigure(pl, b, dt) {
+  const tg = b.tgt, fig = b.fig; b.t += dt / b.dur; const s = Math.min(b.t, 1);
+  for (const p of pl.props) p.rotation.z += dt * 38 * (p.userData.spin || 1);
+  _E.copy(tg.pos).addScaledVector(tg.fwd, -b.back).add(V(0, 4, 0));
+  b.Fh.set(_E.x - b.P0.x, 0, _E.z - b.P0.z); if (b.Fh.lengthSq() < 1) b.Fh.set(b.F0.x, 0, b.F0.z); b.Fh.normalize(); b.Rh.crossVectors(b.Fh, _AY).normalize();
+  const L = b.P0.distanceTo(_E) * 0.6 + 40; _m0.copy(b.F0).multiplyScalar(L); _m1.copy(tg.fwd).multiplyScalar(L);
+  const e = 0.012, sa = Math.max(0, s - e), sc = Math.min(1, s + e), h = (sc - sa) / 2;
+  figPos(b, sa, _pa); figPos(b, (sa + sc) / 2, _pb); figPos(b, sc, _pc);
+  _fw.copy(_pc).sub(_pa); if (_fw.lengthSq() < 1e-6) _fw.copy(pl.fwd); _fw.normalize();
+  _ac.copy(_pc).addScaledVector(_pb, -2).add(_pa).multiplyScalar(1 / Math.pow(h * b.dur, 2)); if (_ac.length() > 60) _ac.setLength(60);
+  _U.copy(_ac).addScaledVector(_AY, 9.81);
+  if (fig.pivot) { // renversement : montée à la verticale, bascule sur l'aile au sommet, piqué, demi-tonneau
+    if (s < 0.44) _rt.copy(b.Rh);
+    else if (s < 0.56) { const a = PI * sm(0.44, 0.56, s); _fw.copy(_AY).multiplyScalar(Math.cos(a)).addScaledVector(b.Rh, b.side * Math.sin(a)); _upv.copy(b.Fh).negate(); _rt.crossVectors(_fw, _upv).normalize(); }
+    else { _rt.copy(b.Rh).negate().applyAxisAngle(_fw, b.side * PI * sm(0.58, 0.8, s)); _rt.addScaledVector(_fw, -_rt.dot(_fw)).normalize(); }
+  } else {
+    if (fig.ori === 'plan') _rt.copy(b.Rh); // boucles et tonneaux : ailes perpendiculaires au plan de la figure
+    else { _ac.y = 0; _U.copy(_ac).multiplyScalar(0.06).addScaledVector(_AY, 9.81); _rt.crossVectors(_fw, _U); if (_rt.length() < 0.06 * _U.length()) _rt.copy(b.prevRight); } // sinon l'avion s'incline vers l'intérieur du virage
+    _rt.addScaledVector(_fw, -_rt.dot(_fw)); if (_rt.lengthSq() < 1e-4) _rt.copy(b.prevRight); _rt.normalize();
+    if (fig.roll) _rt.applyAxisAngle(_fw, b.side * fig.roll(s));
+  }
+  b.prevRight.copy(_rt); _upv.crossVectors(_rt, _fw).normalize();
+  _mb.makeBasis(_rt, _upv, _fw.clone().negate()); _qp.setFromRotationMatrix(_mb);
+  _e.set(clamp(tg.pitch, -0.5, 0.5), tg.yaw, 0, 'YXZ'); _qt.setFromEuler(_e);
+  pl.quat.copy(b.q0).slerp(_qp, sm(0, 0.12, s)).slerp(_qt, sm(0.86, 1, s));
+  figPos(b, s, _pb); _pb.y = Math.max(_pb.y, Math.max(0, terrainH(_pb.x, _pb.z)) + 40);
+  pl.pos.copy(_pb); pl.syncFromQuat();
+  if (Math.random() < 0.8) puff(pl.pos, 0xffffff, 3, 0.7, V(), 6, 0.35);
+  if (b.t >= 1 || !tg.alive) {
+    if (tg.alive) pl.quat.copy(_qt); pl.syncFromQuat(); pl.speed = Math.max(tg.speed * 1.03, pl.type.cruise * 0.9); pl.vel.copy(pl.fwd).multiplyScalar(pl.speed); pl.rr = 0; pl.pr = 0;
+    return true;
+  }
+  return false;
+}
 function tryTurn() {
   if (state !== 'play' || botte || !player || !player.alive || player.dying > 0 || player.auto || player.cool > 0) return;
   const side = Math.random() < 0.5 ? 1 : -1, F0 = V(player.fwd.x, 0, player.fwd.z).normalize(), right = V().crossVectors(F0, V(0, 1, 0)).normalize();
@@ -489,38 +554,14 @@ function tryTurn() {
 }
 function tryBotte() {
   if (state !== 'play' || botte || !player || !player.alive || player.dying > 0 || player.auto) return;
-  const lv = botteLevel(); if (lv < 1 || !target || !target.alive || target.dying > 0) return;
-  const P0 = player.pos.clone(), F0 = player.fwd.clone();
-  const right = V().crossVectors(F0, V(0, 1, 0)).normalize();
-  const side = Math.random() < 0.5 ? 1 : -1;
-  botte = { t: 0, dur: 1.5 + 0.25 * lv, lv, P0, F0, tgt: target, back: [0, 230, 150, 90][lv], height: [0, 35, 90, 130][lv], rolls: [0, 1, 1, 2][lv] * side, side,
-    camOff: V().addScaledVector(right, side * 24).add(V(0, 6, 0)).addScaledVector(F0, -10), prev: P0.clone() };
+  const lv = botteLevel(); if (lv < 1 || !target || !target.alive || target.dying > 0 || target.trick) return;
+  botte = newFigure(player, target, pickFigure(lv, player), [0, 230, 150, 90][lv]); botte.lv = lv;
   charge = 0; player.invul = botte.dur + 0.6; player.in.fire = false;
-  flash(FIGURES[lv], 1400); beep(520, 0.12, 0.2); setTimeout(() => beep(780, 0.2, 0.2), 110);
+  flash(botte.fig.nom, 1500); beep(520, 0.12, 0.2); setTimeout(() => beep(780, 0.2, 0.2), 110);
 }
-const _E = V(), _p = V(), _m0 = V(), _m1 = V();
 function updateBotte(dt) {
-  const b = botte, tg = b.tgt; b.t += dt / b.dur; const t = Math.min(b.t, 1);
-  for (const p of player.props) p.rotation.z += dt * 38;
-  const tgtAlive = tg.alive;
-  _E.copy(tg.pos).addScaledVector(tg.fwd, -b.back).add(V(0, 4, 0));
-  const L = b.P0.distanceTo(_E) * 1.1 + 80;
-  _m0.copy(b.F0).multiplyScalar(L); _m1.copy(tg.fwd).multiplyScalar(L);
-  const t2 = t * t, t3 = t2 * t;
-  _p.set(0, 0, 0).addScaledVector(b.P0, 2 * t3 - 3 * t2 + 1).addScaledVector(_m0, t3 - 2 * t2 + t).addScaledVector(_E, -2 * t3 + 3 * t2).addScaledVector(_m1, t3 - t2);
-  _p.y += Math.sin(Math.PI * t) * b.height; _p.y = Math.max(_p.y, terrainH(_p.x, _p.z) + 40);
-  const dir = _d.copy(_p).sub(b.prev); const len = dir.length();
-  if (len > 0.01) { player.yaw = Math.atan2(-dir.x, -dir.z); player.pitch = Math.atan2(dir.y, Math.hypot(dir.x, dir.z)); }
-  const ease = t * t * (3 - 2 * t);
-  player.bank = b.rolls * 2 * Math.PI * ease;
-  b.prev.copy(_p); player.pos.copy(_p); player.orient();
-  if (Math.random() < 0.8) puff(player.pos, 0xffffff, 3, 0.7, V(), 6, 0.35);
-  if (b.t >= 1 || !tgtAlive) {
-    player.yaw = tg.yaw; player.pitch = clamp(tg.pitch, -0.5, 0.5); player.bank = 0; player.speed = Math.max(tg.speed * 1.03, player.type.cruise * 0.9);
-    player.orient(); player.vel.copy(player.fwd).multiplyScalar(player.speed);
-    if (tgtAlive) tg.stun = 1.1 + 0.45 * b.lv;
-    camQ.copy(player.quat); botte = null;
-  }
+  const b = botte, tg = b.tgt;
+  if (runFigure(player, b, dt)) { if (tg.alive) tg.stun = 1.1 + 0.45 * b.lv; camQ.copy(player.quat); botte = null; }
 }
 
 // ---------------------------------------------------------------- partie
