@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { AVIONS } from './avions.js';
+import { DECOR } from './decor.js';
 
 // ---------------------------------------------------------------- utilitaires
 const DEG = Math.PI / 180;
@@ -19,14 +20,19 @@ const TYPES = {};
 for (const [k, a] of Object.entries(AVIONS)) TYPES[k] = { ...a, guns: a.canons };
 const PILOTABLES = Object.keys(TYPES).filter(k => TYPES[k].camp === 'a' && TYPES[k].role === 'chasseur');
 const ROUNDS = [
-  { titre: 'Manche 1', sous: 'Un Épervier en approche', ennemis: [{ t: 'epervier', skill: 0.5 }] },
-  { titre: 'Manche 2', sous: 'Deux Autour', ennemis: [{ t: 'autour', skill: 0.55 }, { t: 'autour', skill: 0.55 }] },
-  { titre: 'Manche 3', sous: 'Un bombardier Marabout et son escorte', ennemis: [{ t: 'marabout', skill: 0.5 }, { t: 'epervier', skill: 0.6 }] },
-  { titre: 'Manche 4', sous: 'Un Harfang et une Pie-grièche', ennemis: [{ t: 'harfang', skill: 0.65 }, { t: 'piegrieche', skill: 0.6 }] },
-  { titre: 'Manche 5', sous: 'Un Vautour et un Gerfaut', ennemis: [{ t: 'vautour', skill: 0.7 }, { t: 'gerfaut', skill: 0.7 }] },
-  { titre: 'Manche 6', sous: 'Un bombardier Condor sous escorte', ennemis: [{ t: 'condor', skill: 0.5 }, { t: 'harfang', skill: 0.7 }, { t: 'autour', skill: 0.7 }] },
-  { titre: 'Duel d\'as', sous: 'Commandant Braise, sur Circaète', ennemis: [{ t: 'circaete', skill: 0.88, as: 'Commandant Braise', pv: 280 }] },
-  { titre: 'Duel d\'as', sous: 'Capitaine Orage, sur Effraie', ennemis: [{ t: 'effraie', skill: 0.95, as: 'Capitaine Orage', pv: 330 }] },
+  { env: 'archipel', titre: 'Manche 1', sous: 'Un Épervier en approche', ennemis: [{ t: 'epervier', skill: 0.5 }] },
+  { env: 'archipel', titre: 'Manche 2', sous: 'Deux Autour', ennemis: [{ t: 'autour', skill: 0.55 }, { t: 'autour', skill: 0.55 }] },
+  { env: 'archipel', titre: 'Convoi', sous: 'Coule le cargo et son destroyer d\'escorte', navires: ['cargo', 'destroyer'], ennemis: [{ t: 'epervier', skill: 0.6 }] },
+  { env: 'archipel', titre: 'Terrain ennemi', sous: 'Détruis hangars, réservoirs et tour de contrôle', site: 'terrain', ennemis: [{ t: 'autour', skill: 0.6 }] },
+  { env: 'cote', titre: 'Manche 5', sous: 'Un bombardier Marabout et son escorte', ennemis: [{ t: 'marabout', skill: 0.5 }, { t: 'epervier', skill: 0.6 }] },
+  { env: 'cote', titre: 'Manche 6', sous: 'Un Harfang et une Pie-grièche', ennemis: [{ t: 'harfang', skill: 0.65 }, { t: 'piegrieche', skill: 0.6 }] },
+  { env: 'cote', titre: 'Port ennemi', sous: 'Détruis les entrepôts et les réservoirs du port', site: 'port', navires: ['cargo'], ennemis: [{ t: 'vautour', skill: 0.65 }] },
+  { env: 'nuages', titre: 'Manche 8', sous: 'Un Vautour et un Gerfaut au-dessus des nuages', ennemis: [{ t: 'vautour', skill: 0.7 }, { t: 'gerfaut', skill: 0.7 }] },
+  { env: 'nuages', titre: 'Manche 9', sous: 'Un bombardier Condor sous escorte', ennemis: [{ t: 'condor', skill: 0.5 }, { t: 'harfang', skill: 0.7 }, { t: 'autour', skill: 0.7 }] },
+  { env: 'archipel', titre: 'Escadre', sous: 'Un cuirassé et son destroyer', navires: ['cuirasse', 'destroyer'], ennemis: [{ t: 'harfang', skill: 0.7 }] },
+  { env: 'archipel', titre: 'Porte-avions', sous: 'Coule le porte-avions', navires: ['porteavions', 'destroyer'], ennemis: [{ t: 'epervier', skill: 0.7 }, { t: 'epervier', skill: 0.7 }] },
+  { env: 'nuages', titre: 'Duel d\'as', sous: 'Commandant Braise, sur Circaète', ennemis: [{ t: 'circaete', skill: 0.88, as: 'Commandant Braise', pv: 280 }] },
+  { env: 'nuages', titre: 'Duel d\'as', sous: 'Capitaine Orage, sur Effraie', ennemis: [{ t: 'effraie', skill: 0.95, as: 'Capitaine Orage', pv: 330 }] },
 ];
 
 // ---------------------------------------------------------------- rendu
@@ -50,7 +56,7 @@ function resize() {
 window.addEventListener('resize', resize); window.addEventListener('orientationchange', () => setTimeout(resize, 250)); resize();
 
 const SUN = V(0.55, 0.62, 0.56).normalize();
-scene.add(new THREE.HemisphereLight(0xdcebff, 0x6f8fa0, 1.7));
+const hemiLight = new THREE.HemisphereLight(0xdcebff, 0x6f8fa0, 1.7); scene.add(hemiLight);
 const sunLight = new THREE.DirectionalLight(0xfff1d6, 2.6); sunLight.position.copy(SUN); scene.add(sunLight);
 
 // rendu « cel-shading » (essai) : ombrage en aplats et contour noir
@@ -58,7 +64,8 @@ const toonGrad = (() => { const t = new THREE.DataTexture(new Uint8Array([105, 1
 const outlineMat = new THREE.ShaderMaterial({ side: THREE.BackSide, uniforms: { w: { value: 0.07 } },
   vertexShader: 'uniform float w; void main(){ vec4 mv=modelViewMatrix*vec4(position+normal*w,1.0); gl_Position=projectionMatrix*mv; }',
   fragmentShader: 'void main(){ gl_FragColor=vec4(0.05,0.06,0.09,1.0); }' });
-function toCel(root) {
+const outlineBig = outlineMat.clone(); outlineBig.uniforms.w.value = 0.45;
+function toCel(root, olMat = outlineMat) {
   const add = [];
   root.traverse(o => { if (!o.isMesh) return; const m = o.material, verre = /verre/.test(m.name);
     o.material = new THREE.MeshToonMaterial({ map: m.map || null, color: m.color, gradientMap: toonGrad });
@@ -66,7 +73,7 @@ function toCel(root) {
   for (const o of add) { // coque noire retournée, gonflée le long de normales lissées pour un trait continu
     let g = o.geometry.clone(); g.deleteAttribute('normal'); g.deleteAttribute('uv'); if (g.attributes.uv1) g.deleteAttribute('uv1');
     g = mergeVertices(g, 1e-3); g.computeVertexNormals();
-    const ol = new THREE.Mesh(g, outlineMat); ol.frustumCulled = false; o.add(ol); }
+    const ol = new THREE.Mesh(g, olMat); ol.frustumCulled = false; ol.userData.contour = true; o.add(ol); }
 }
 // ciel
 const sky = new THREE.Mesh(new THREE.SphereGeometry(30000, 32, 16), new THREE.ShaderMaterial({
@@ -91,9 +98,9 @@ sky.renderOrder = -10; scene.add(sky);
 
 // mer
 const seaMat = new THREE.ShaderMaterial({
-  uniforms: { t: { value: 0 }, sun: { value: SUN }, hor: { value: HORIZON }, cam: { value: V() }, cel: { value: CEL ? 1 : 0 } },
+  uniforms: { t: { value: 0 }, sun: { value: SUN }, hor: { value: HORIZON }, cam: { value: V() }, cel: { value: CEL ? 1 : 0 }, c0: { value: new THREE.Color() }, c1: { value: new THREE.Color() }, c2: { value: new THREE.Color() } },
   vertexShader: 'varying vec3 wp; void main(){ vec4 w=modelMatrix*vec4(position,1.0); wp=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }',
-  fragmentShader: `varying vec3 wp; uniform float t,cel; uniform vec3 sun,hor,cam;
+  fragmentShader: `varying vec3 wp; uniform float t,cel; uniform vec3 sun,hor,cam,c0,c1,c2;
     float w(vec2 p,vec2 d,float f,float s){ float ph=dot(p,d)*f; return sin(ph+t*s)*(1.0-smoothstep(0.35,1.4,fwidth(ph))); }
     void main(){ vec2 p=wp.xz; float dist=length(wp-cam);
       vec2 g=vec2(0.0);
@@ -107,7 +114,7 @@ const seaMat = new THREE.ShaderMaterial({
       if(cel>0.5){ // mer en aplats : grandes nappes de couleur et petites crêtes d'écume près de l'avion
         vec2 a=p*0.012; float q=sin(a.x+t*0.25)*sin(a.y*1.3-t*0.2)+0.6*sin(a.x*2.3-a.y*1.7+t*0.4)*sin(a.x*1.1+a.y*2.6-t*0.3);
         q*=1.0-smoothstep(1500.0,5500.0,dist);
-        c=vec3(0.05,0.27,0.50); c=mix(c,vec3(0.09,0.37,0.61),step(0.25,q)); c=mix(c,vec3(0.03,0.20,0.42),step(0.3,-q));
+        c=c0; c=mix(c,c1,step(0.25,q)); c=mix(c,c2,step(0.3,-q));
         vec2 b2=p*0.05; float w2=sin(b2.x+t*0.8)*sin(b2.y*1.2+t*0.6)*sin((b2.x+b2.y)*0.7-t*0.5);
         c=mix(c,vec3(0.93,0.97,1.0),step(0.8,w2)*(1.0-smoothstep(300.0,1800.0,dist))); }
       float f=smoothstep(1500.0,15000.0,dist); c=mix(c,hor,f);
@@ -118,51 +125,140 @@ const seaMat = new THREE.ShaderMaterial({
 });
 const sea = new THREE.Mesh(new THREE.PlaneGeometry(60000, 60000), seaMat); sea.rotation.x = -Math.PI / 2; scene.add(sea);
 
-// iles
-const islands = [];
+// ---------------------------------------------------------------- décors
+const sst = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+const ENVS = {
+  archipel: { nom: 'Archipel', hor: 0xbfd6e6, zen: 0x2f6fb5, sun: [0.55, 0.62, 0.56], fog: [1500, 15000], hemi: [0xdcebff, 0x6f8fa0, 1.7], sunCol: 0xfff1d6, sunI: 2.6, sea: [[0.05, 0.27, 0.50], [0.09, 0.37, 0.61], [0.03, 0.20, 0.42]], cloud: 0xffffff, nClouds: 40, cloudAlt: [560, 1750] },
+  cote: { nom: 'Côte', hor: 0xd9e6e2, zen: 0x4f8cc4, sun: [-0.5, 0.6, 0.55], fog: [1500, 15000], hemi: [0xe6efff, 0x7f9a8a, 1.7], sunCol: 0xfff4dc, sunI: 2.6, sea: [[0.06, 0.30, 0.44], [0.10, 0.40, 0.54], [0.04, 0.23, 0.37]], cloud: 0xffffff, nClouds: 30, cloudAlt: [750, 1900] },
+  nuages: { nom: 'Mer de nuages', hor: 0xffc08c, zen: 0x43467f, sun: [0.78, 0.17, -0.6], fog: [1200, 13000], hemi: [0xffdcc0, 0x6a5878, 1.55], sunCol: 0xffb478, sunI: 2.5, sea: [[0.05, 0.06, 0.16], [0.07, 0.08, 0.2], [0.03, 0.04, 0.12]], cloud: 0xffe9d8, nClouds: 26, cloudAlt: [950, 2000], floor: 340 },
+};
+let envName = '', islands = [], landFn = null; const envGroup = new THREE.Group(); scene.add(envGroup); const dmodels = {};
+const cloudGrad = (() => { const t = new THREE.DataTexture(new Uint8Array([198, 205, 225, 255, 255, 255, 255, 255]), 2, 1, THREE.RGBAFormat); t.minFilter = t.magFilter = THREE.NearestFilter; t.needsUpdate = true; return t; })();
 function islandH(is, x, z) {
-  const dx = x - is.x, dz = z - is.z, r = Math.hypot(dx, dz) / is.R; if (r >= 1) return -5;
+  const dx = x - is.x, dz = z - is.z, r = Math.hypot(dx, dz) / is.R; if (r >= 1.1) return -5;
   const a = Math.atan2(dz, dx);
   const wob = 1 + 0.18 * Math.sin(a * 3 + is.p) + 0.1 * Math.sin(a * 5 + is.p * 2.3) + 0.06 * Math.sin(a * 9 + is.p * 4.1);
-  const rr = clamp(r / wob, 0, 1.2); if (rr >= 1) return -5;
-  const e = 1 - rr; const beach = clamp(e / 0.1, 0, 1) * 6;
-  const k = clamp((e - 0.08) / 0.92, 0, 1), dome = k * k * (3 - 2 * k);
-  const rough = 0.62 + 0.2 * Math.sin(x * 0.011 + is.p) * Math.cos(z * 0.013 - is.p) + 0.18 * Math.sin(x * 0.027 - z * 0.021 + is.p * 3);
-  const hill = Math.pow(dome, 1.25) * is.H * clamp(rough, 0.25, 1) * (1 + 0.5 * Math.pow(k, 4));
+  const rr = r / wob; if (rr >= 1) return -5;
+  const e = 1 - rr, beach = clamp(e / 0.08, 0, 1) * 5;
+  const k = clamp((e - 0.07) / 0.93, 0, 1), dome = k * k * (3 - 2 * k);
+  const mont = is.pal === 'mont';
+  const rough = mont ? 0.62 + 0.2 * Math.sin(x * 0.011 + is.p) * Math.cos(z * 0.013 - is.p) + 0.18 * Math.sin(x * 0.027 - z * 0.021 + is.p * 3) : 0.8 + 0.14 * Math.sin(x * 0.006 + is.p) * Math.cos(z * 0.007 - is.p) + 0.06 * Math.sin(x * 0.013 - z * 0.011 + is.p * 3);
+  let hill = Math.pow(dome, mont ? 1.25 : 0.9) * is.H * clamp(rough, 0.25, 1) * (mont ? 1 + 0.5 * Math.pow(k, 4) : 1);
+  if (is.flat) hill = Math.min(is.flat, hill * 3); // plateau, pour le terrain d'aviation
+  else { const L = is.L || 4, t = hill / is.H * L, f = t - Math.floor(t); hill = (Math.floor(t) + (mont ? sst(0.7, 1, f) : 0.12 * f + 0.88 * sst(0.82, 1, f))) * is.H / L; } // terrasses et falaises
   return -1 + beach + hill;
 }
-function terrainH(x, z) { let h = 0; for (const is of islands) { if (Math.abs(x - is.x) < is.R * 1.3 && Math.abs(z - is.z) < is.R * 1.3) h = Math.max(h, islandH(is, x, z)); } return h; }
-function makeIsland(x, z, R, Hh, p) {
-  const is = { x, z, R, H: Hh, p }; islands.push(is);
-  const rings = 34, segs = 64, pos = [], col = [], idx = [];
-  const sand = new THREE.Color(0xd9c89a), grass = new THREE.Color(0x7fae52), dark = new THREE.Color(0x4c8540), rock = new THREE.Color(0x9a9286), c = new THREE.Color();
-  for (let i = 0; i <= rings; i++) for (let j = 0; j < segs; j++) {
-    const r = (i / rings) * R * 1.25, a = (j / segs) * 2 * Math.PI, px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r, h = islandH(is, px, pz);
-    pos.push(px, h, pz);
-    const n = 0.5 + 0.5 * Math.sin(px * 0.013 + pz * 0.017 + p);
-    if (h < 5) c.copy(sand); else if (h < Hh * 0.5) c.copy(grass).lerp(dark, n); else c.copy(dark).lerp(rock, clamp((h - Hh * 0.5) / (Hh * 0.35), 0, 1));
-    col.push(c.r, c.g, c.b);
-  }
-  for (let i = 0; i < rings; i++) for (let j = 0; j < segs; j++) { const a = i * segs + j, b = i * segs + (j + 1) % segs, d = a + segs, e = b + segs; idx.push(a, d, b, b, d, e); }
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx); g.computeVertexNormals();
-  scene.add(new THREE.Mesh(g, CEL ? new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toonGrad }) : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0, envMapIntensity: 0.2 })));
+function coteH(x, z) { // grande côte au nord : plage, falaises, puis collines et champs
+  const zc = -1700 + 260 * Math.sin(x * 0.0011) + 140 * Math.sin(x * 0.0031 + 1), d = zc - z; if (d <= 0) return -5;
+  const beach = clamp(d / 40, 0, 1) * 5, cl = 0.5 + 0.5 * Math.sin(x * 0.0019 + 0.7);
+  const cliff = sst(40, 70 + 90 * (1 - cl), d) * (18 + 50 * cl);
+  const hills = sst(150, 2500, d) * (40 + 70 * (0.5 + 0.5 * Math.sin(x * 0.0021 + z * 0.0017)) + 50 * (0.5 + 0.5 * Math.sin(x * 0.0007 - z * 0.0011 + 2)));
+  return -1 + beach + cliff + hills;
 }
-makeIsland(900, -2600, 900, 330, 1.2); makeIsland(-2300, -900, 650, 210, 3.4); makeIsland(2600, 1300, 1100, 420, 5.1);
-makeIsland(-1400, 2800, 520, 150, 0.4); makeIsland(-3900, -3300, 780, 260, 2.2); makeIsland(3800, -3400, 450, 120, 4.4);
-
-// nuages
-{
-  const cv = document.createElement('canvas'); cv.width = cv.height = 128; const c = cv.getContext('2d');
-  const gr = c.createRadialGradient(64, 64, 4, 64, 64, 62); gr.addColorStop(0, 'rgba(255,255,255,0.95)'); gr.addColorStop(0.55, 'rgba(255,255,255,0.5)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
-  c.fillStyle = gr; c.fillRect(0, 0, 128, 128);
-  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
-  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, opacity: 0.9, color: 0xffffff });
-  const r = rng(7);
-  for (let i = 0; i < 46; i++) {
-    const cx = (r() - 0.5) * 16000, cz = (r() - 0.5) * 16000, cy = 500 + r() * 1300, s = 260 + r() * 380;
-    const n = 4 + Math.floor(r() * 4);
-    for (let k = 0; k < n; k++) { const sp = new THREE.Sprite(mat); sp.position.set(cx + (r() - 0.5) * s * 1.8, cy + (r() - 0.5) * s * 0.25, cz + (r() - 0.5) * s * 1.2); const q = s * (0.7 + r() * 0.6); sp.scale.set(q, q * 0.55, 1); scene.add(sp); }
+function terrainH(x, z) { let h = 0; for (const is of islands) { if (Math.abs(x - is.x) < is.R * 1.3 && Math.abs(z - is.z) < is.R * 1.3) h = Math.max(h, islandH(is, x, z)); } if (landFn) h = Math.max(h, landFn(x, z)); return h; }
+const slopeAt = (x, z) => Math.hypot(terrainH(x + 6, z) - terrainH(x - 6, z), terrainH(x, z + 6) - terrainH(x, z - 6)) / 12;
+const PAL = { ile: { sand: 0xe6d8a6, g: [0x8cc45c, 0x66a64e, 0x7db557], rock: 0xa39a8b, cliff: 0xbdb096, top: 0xa39a8b }, mont: { sand: 0x6f6b7a, g: [0x77728a, 0x6a667c, 0x807b90], rock: 0x8c879c, cliff: 0x575366, top: 0xf4f3f8 } };
+const CHAMPS = [0x8fc45e, 0x6fa84c, 0xdccb6a, 0xb08348, 0x5f9c52, 0xa6cf72, 0xc9b85c];
+// maillage à facettes : chaque triangle prend une couleur franche selon sa hauteur et sa pente
+function faceMesh(pts, cols, rows, colorFn) {
+  const pos = [], col = [], c = new THREE.Color(), a = V(), b = V(), n = V();
+  const tri = (i, j, k) => { let p = pts[i], q = pts[j], r = pts[k]; a.set(q[0] - p[0], q[1] - p[1], q[2] - p[2]); b.set(r[0] - p[0], r[1] - p[1], r[2] - p[2]); n.crossVectors(a, b).normalize();
+    if (n.y < 0) { const t = q; q = r; r = t; } // un relief se regarde toujours du dessus
+    c.set(colorFn((p[0] + q[0] + r[0]) / 3, (p[1] + q[1] + r[1]) / 3, (p[2] + q[2] + r[2]) / 3, Math.abs(n.y))); pos.push(...p, ...q, ...r); for (let t = 0; t < 3; t++) col.push(c.r, c.g, c.b); };
+  for (let i = 0; i < rows - 1; i++) for (let j = 0; j < cols; j++) { const j2 = (j + 1) % cols; if (j2 === 0 && !pts.wrap) continue; const A = i * cols + j, B = i * cols + j2, C = A + cols, D = B + cols; if (pts.flip) { tri(A, B, C); tri(B, D, C); } else { tri(A, C, B); tri(B, C, D); } }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.computeVertexNormals();
+  const m = new THREE.Mesh(g, new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toonGrad })); envGroup.add(m); return m;
+}
+function buildIsland(is) {
+  islands.push(is); const rings = 52, segs = 96, pts = [], pal = PAL[is.pal || 'ile']; pts.wrap = true;
+  for (let i = 0; i < rings; i++) for (let j = 0; j < segs; j++) { const r = Math.pow(i / (rings - 1), 0.85) * is.R * 1.22, a = (j / segs) * 2 * Math.PI, px = is.x + Math.cos(a) * r, pz = is.z + Math.sin(a) * r; pts.push([px, islandH(is, px, pz), pz]); }
+  const L = is.L || 4;
+  faceMesh(pts, segs, rings, (x, h, z, ny) => {
+    if (h < 4.2) return pal.sand; if (ny < (is.pal === 'mont' ? 0.72 : 0.8)) return pal.cliff; if (is.flat) return pal.g[0];
+    const lv = Math.floor(h / (is.H / L) + 0.15); return lv >= L - 1 ? pal.top : pal.g[lv % pal.g.length];
+  });
+}
+function buildCoast() {
+  landFn = coteH; const cols = 150, rows = 58, pts = []; pts.flip = true;
+  for (let i = 0; i < rows; i++) for (let j = 0; j < cols; j++) { const x = -11000 + 22000 * j / (cols - 1), d = -70 + 7000 * Math.pow(i / (rows - 1), 1.7), zc = -1700 + 260 * Math.sin(x * 0.0011) + 140 * Math.sin(x * 0.0031 + 1), z = zc - d; pts.push([x, coteH(x, z), z]); }
+  faceMesh(pts, cols, rows, (x, h, z, ny) => {
+    if (h < 4.2) return 0xe6d8a6; if (ny < 0.75) return 0xc2b59a;
+    const cx = Math.floor(x / 260), cz = Math.floor(z / 320), hsh = Math.abs(Math.sin(cx * 12.9898 + cz * 78.233) * 43758.5453) % 1;
+    return h > 175 ? 0x4f8f4a : CHAMPS[Math.floor(hsh * CHAMPS.length)];
+  });
+}
+// objets de décor posés en nombre (maisons, entrepôts) : une seule géométrie, beaucoup d'exemplaires
+function placeModel(key, mats) {
+  const src = dmodels[key]; if (!src || !mats.length) return; src.updateMatrixWorld(true);
+  src.traverse(o => { if (!o.isMesh || o.userData.contour) return; const im = new THREE.InstancedMesh(o.geometry, o.material, mats.length); im.userData.shared = true; const m4 = new THREE.Matrix4();
+    mats.forEach((m, i) => im.setMatrixAt(i, m4.multiplyMatrices(m, o.matrixWorld))); im.frustumCulled = false; envGroup.add(im); });
+}
+const _pm = new THREE.Matrix4(), _pq = new THREE.Quaternion(), _pe = new THREE.Euler();
+const matAt = (x, y, z, ry, s = 1) => new THREE.Matrix4().compose(V(x, y, z), _pq.setFromEuler(_pe.set(0, ry, 0)), V(s, s, s));
+function village(cx, cz, n, rad, r) { const mats = []; let tries = 0; const y0 = terrainH(cx, cz);
+  while (mats.length < n && tries++ < n * 30) { const a = r() * 6.283, d = Math.sqrt(r()) * rad, x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d, h = terrainH(x, z); if (h < 5 || Math.abs(h - y0) > 14 || slopeAt(x, z) > 0.25) continue; mats.push(matAt(x, h - 0.3, z, Math.floor(r() * 8) * 0.785, 1.6 + r() * 0.8)); }
+  placeModel('maison', mats); }
+function trees(r, sample, n, big = 1) { // arbres ronds en plaine, sapins en hauteur
+  const round = [], pine = [], cr = [], cp = [], c = new THREE.Color(), greens = [0x3f8f45, 0x4fa04a, 0x358040, 0x5aab50];
+  for (let i = 0; i < n; i++) { const p = sample(r); if (!p) continue; const [x, z, hi] = p, h = terrainH(x, z); if (h < 6 || slopeAt(x, z) > 0.45) continue; const s = (9 + r() * 7) * big;
+    if (hi) { pine.push(new THREE.Matrix4().compose(V(x, h + s * 1.25, z), _pq.identity(), V(s * 0.62, s * 1.25, s * 0.62))); cp.push(c.set(r() < 0.5 ? 0x2f6f45 : 0x2a6040).clone()); }
+    else { round.push(new THREE.Matrix4().compose(V(x, h + s * 0.75, z), _pq.identity(), V(s, s * 1.05, s))); cr.push(c.set(greens[Math.floor(r() * 4)]).clone()); } }
+  const mk = (geo, mats, cols) => { if (!mats.length) return; const im = new THREE.InstancedMesh(geo, new THREE.MeshToonMaterial({ gradientMap: toonGrad }), mats.length); mats.forEach((m, i) => { im.setMatrixAt(i, m); im.setColorAt(i, cols[i]); }); im.frustumCulled = false; envGroup.add(im); };
+  mk(new THREE.IcosahedronGeometry(1, 1), round, cr); mk(new THREE.ConeGeometry(1, 2, 6), pine, cp);
+}
+function clouds(e, r) { // nuages en volume : grappes de boules à fond plat
+  const mats = [], q = new THREE.Quaternion();
+  for (let i = 0; i < e.nClouds; i++) { const cx = (r() - 0.5) * 17000, cz = (r() - 0.5) * 17000, cy = e.cloudAlt[0] + r() * (e.cloudAlt[1] - e.cloudAlt[0]), n = 5 + Math.floor(r() * 5), s = 110 + r() * 130;
+    for (let k = 0; k < n; k++) { const rr = s * (0.6 + r() * 0.7), ox = (r() - 0.5) * s * 3.2, oz = (r() - 0.5) * s * 1.8; mats.push(new THREE.Matrix4().compose(V(cx + ox, cy + rr * 0.45 - Math.abs(ox) * 0.08, cz + oz), q, V(rr, rr * 0.62, rr))); } }
+  if (e.floor) for (let i = 0; i < 150; i++) { const a = r() * 6.283, d = 600 + Math.sqrt(r()) * 9000, rr = 260 + r() * 340; mats.push(new THREE.Matrix4().compose(V(Math.cos(a) * d, e.floor + rr * 0.1, Math.sin(a) * d), q, V(rr, rr * 0.42, rr))); }
+  const im = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 2), new THREE.MeshToonMaterial({ color: e.cloud, gradientMap: cloudGrad }), mats.length); mats.forEach((m, i) => im.setMatrixAt(i, m)); im.frustumCulled = false; envGroup.add(im);
+  if (e.floor) { const fl = new THREE.Mesh(new THREE.PlaneGeometry(60000, 60000), new THREE.MeshBasicMaterial({ color: 0xf3cdb4, side: THREE.DoubleSide, fog: true })); fl.rotation.x = -Math.PI / 2; fl.position.y = e.floor; envGroup.add(fl); }
+}
+function box(x, y, z, sx, sy, sz, color, ry = 0) { const m = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), new THREE.MeshToonMaterial({ color, gradientMap: toonGrad })); m.position.set(x, y, z); m.rotation.y = ry; envGroup.add(m); return m; }
+let siteDefs = []; // cibles au sol de l'ambiance : [site, modèle, x, z, cap, objectif]
+function setEnv(name) {
+  if (envName === name) return; envName = name; const e = ENVS[name], r = rng(name.length * 977 + 5);
+  for (const c of [...cibles]) c.remove(true);
+  envGroup.traverse(o => { if (o.isMesh && !o.userData.shared) { o.geometry.dispose(); if (o.material.dispose) o.material.dispose(); } else if (o.isInstancedMesh) o.dispose(); }); envGroup.clear();
+  islands = []; landFn = null; siteDefs = [];
+  HORIZON.set(e.hor); ZENITH.set(e.zen); SUN.set(...e.sun).normalize(); scene.fog.color.copy(HORIZON); scene.fog.near = e.fog[0]; scene.fog.far = e.fog[1];
+  hemiLight.color.set(e.hemi[0]); hemiLight.groundColor.set(e.hemi[1]); hemiLight.intensity = e.hemi[2]; sunLight.color.set(e.sunCol); sunLight.intensity = e.sunI; sunLight.position.copy(SUN);
+  seaMat.uniforms.c0.value.setRGB(...e.sea[0]); seaMat.uniforms.c1.value.setRGB(...e.sea[1]); seaMat.uniforms.c2.value.setRGB(...e.sea[2]);
+  const onIsland = (is, lo, hi) => rr => { const a = rr() * 6.283, d = Math.sqrt(rr()) * is.R, x = is.x + Math.cos(a) * d, z = is.z + Math.sin(a) * d, h = islandH(is, x, z); return h > lo && h < hi ? [x, z, h > is.H * 0.45] : null; };
+  if (name === 'archipel') {
+    const L = [[900, -2600, 900, 330, 1.2], [-2300, -900, 650, 210, 3.4], [2600, 1300, 1100, 420, 5.1], [-1400, 2800, 520, 150, 0.4], [-3900, -3300, 780, 260, 2.2], [3800, -3400, 450, 120, 4.4]];
+    for (const [x, z, R, H, p] of L) { const is = { x, z, R, H, p }; buildIsland(is); trees(r, onIsland(is, 7, H * 0.8), Math.round(R * 0.55)); }
+    const base = { x: 4400, z: 3900, R: 820, H: 60, p: 2.6, flat: 20 }; buildIsland(base); trees(r, rr => { const p = onIsland(base, 7, 99)(rr); return p && Math.hypot(p[0] - base.x, p[1] - base.z) > 400 ? p : null; }, 160);
+    // terrain d'aviation sur l'île plate
+    const ca = Math.cos(0.5), sa = Math.sin(0.5), P = (u, v) => [base.x + ca * u - sa * v, base.z + sa * u + ca * v], yb = 24.6;
+    box(base.x, yb - 0.2, base.z, 640, 1, 36, 0x4d5157, -0.5); for (let u = -280; u <= 280; u += 56) { const [x, z] = P(u, 0); box(x, yb + 0.35, z, 26, 0.2, 1.6, 0xf0efe8, -0.5); }
+    { const [x, z] = P(0, 62); box(x, yb - 0.25, z, 300, 0.9, 70, 0x8b8e8c, -0.5); }
+    for (const u of [-90, 0, 90]) { const [x, z] = P(u, 88); siteDefs.push(['terrain', 'hangar', x, z, -0.5 + Math.PI, true]); }
+    { const [x, z] = P(190, 70); siteDefs.push(['terrain', 'tour', x, z, -0.5, true]); }
+    for (const [u, v] of [[-210, 80], [-232, 98], [-188, 100]]) { const [x, z] = P(u, v); siteDefs.push(['terrain', 'reservoir', x, z, 0, true]); }
+    for (const [u, v] of [[-330, -50], [330, -50], [-300, 130], [300, 130]]) { const [x, z] = P(u, v); siteDefs.push(['terrain', 'dca', x, z, 0, false]); }
+    // village, port et phare sur la première île
+    const I = L[0], vx = I[0] + 430, vz = I[1] + 380; village(vx, vz, 30, 170, r);
+    let best = null; for (let a = 0; a < 6.283; a += 0.05) { const x = I[0] + Math.cos(a) * I[2] * 0.93, z = I[1] + Math.sin(a) * I[2] * 0.93, h = terrainH(x, z); if (h > 3 && h < 12 && (!best || Math.hypot(x - vx, z - vz) < best.d)) best = { x, z, h, a, d: Math.hypot(x - vx, z - vz) }; }
+    if (best) { const ox = Math.cos(best.a), oz = Math.sin(best.a); box(best.x + ox * 95, 1.2, best.z + oz * 95, 14, 3, 190, 0x9c8f7a, Math.atan2(ox, oz)); placeModel('entrepot', [matAt(best.x - ox * 18 - oz * 30, best.h, best.z - oz * 18 + ox * 30, Math.atan2(ox, oz) + 1.57, 1.3), matAt(best.x - ox * 18 + oz * 34, best.h, best.z - oz * 18 - ox * 34, Math.atan2(ox, oz) + 1.57, 1.3)]); }
+    let cap = null; for (let a = 0; a < 6.283; a += 0.05) { const x = I[0] + Math.cos(a) * I[2] * 0.8, z = I[1] + Math.sin(a) * I[2] * 0.8, h = terrainH(x, z); if (slopeAt(x, z) < 0.15 && h > 40 && (!cap || h > cap.h) && Math.hypot(x - vx, z - vz) > 500) cap = { x, z, h }; }
+    if (cap) placeModel('phare', [matAt(cap.x, cap.h, cap.z, 0, 2.2)]);
+  } else if (name === 'cote') {
+    buildCoast(); for (const [x, z, R, H, p] of [[1900, 700, 380, 120, 2.1], [-2700, 1000, 300, 90, 4]]) { const is = { x, z, R, H, p }; buildIsland(is); trees(r, onIsland(is, 7, H * 0.8), 90); }
+    trees(r, rr => { const x = (rr() - 0.5) * 16000, z = -1900 - rr() * 5500, cx = Math.floor(x / 520), cz = Math.floor(z / 640); return (Math.abs(Math.sin(cx * 7.13 + cz * 3.71) * 9973) % 1) > 0.62 ? [x, z, terrainH(x, z) > 150] : null; }, 2600, 1.15);
+    village(-2300, -2650, 44, 230, r); village(2700, -2900, 36, 200, r); village(300, -3900, 30, 190, r);
+    // port de la côte basse : quai, entrepôts (objectifs) et batteries
+    const px = -1195, zc = -1700 + 260 * Math.sin(px * 0.0011) + 140 * Math.sin(px * 0.0031 + 1);
+    box(px, 1.4, zc + 110, 16, 3.4, 260, 0x9c8f7a); box(px - 150, 1.4, zc + 70, 12, 3.4, 170, 0x9c8f7a);
+    for (const dx of [-120, -40, 60]) siteDefs.push(['port', 'entrepot', px + dx, zc - 62, 1.57, true]);
+    siteDefs.push(['port', 'reservoir', px + 170, zc - 80, 0, true], ['port', 'reservoir', px + 200, zc - 100, 0, true]);
+    for (const [dx, dz] of [[-230, -70], [290, -75], [30, -150]]) siteDefs.push(['port', 'dca', px + dx, zc + dz, 0, false]);
+    const lx = 470, lz = -1700 + 260 * Math.sin(lx * 0.0011) + 140 * Math.sin(lx * 0.0031 + 1) - 150; placeModel('phare', [matAt(lx, terrainH(lx, lz), lz, 0, 2.2)]);
+  } else {
+    for (const [x, z, R, H, p, L] of [[1500, -3200, 1900, 1250, 1.2, 7], [-3400, -600, 1600, 980, 3.4, 6], [3600, 2200, 1700, 1100, 5.1, 6], [-1800, 3800, 1400, 820, 0.4, 5], [-5200, -4200, 1500, 900, 2.2, 5]]) buildIsland({ x, z, R, H, p, L, pal: 'mont' });
   }
+  clouds(e, r);
+  for (const [site, k, x, z, ry, obj] of siteDefs) new Cible(k, x, z, ry, { site, active: false, objectif: obj });
 }
 
 // ---------------------------------------------------------------- particules
@@ -174,7 +270,7 @@ function puff(pos, color, size, life, vel, grow = 0, alpha = 0.8, add = false) {
   const p = parts[partI = (partI + 1) % parts.length]; p.s.position.copy(pos); p.s.material.color.set(color); p.s.material.blending = add ? THREE.AdditiveBlending : THREE.NormalBlending;
   p.s.scale.setScalar(size); p.life = p.max = life; p.vel.copy(vel || V()); p.grow = grow; p.a = alpha; p.s.visible = true;
 }
-function explode(pos) {
+function explode(pos, k = 1) {
   for (let i = 0; i < 14; i++) puff(pos.clone().add(V((Math.random() - .5) * 8, (Math.random() - .5) * 8, (Math.random() - .5) * 8)), i % 2 ? 0xffb040 : 0xfff2b0, 10 + Math.random() * 14, 0.5 + Math.random() * 0.5, V((Math.random() - .5) * 40, (Math.random() - .5) * 40, (Math.random() - .5) * 40), 40, 1, true);
   for (let i = 0; i < 10; i++) puff(pos.clone(), 0x2a2622, 14, 1.8 + Math.random(), V((Math.random() - .5) * 22, Math.random() * 14, (Math.random() - .5) * 22), 26, 0.75);
 }
@@ -326,6 +422,101 @@ class Plane {
   remove() { this.alive = false; scene.remove(this.mesh); const i = planes.indexOf(this); if (i >= 0) planes.splice(i, 1); }
 }
 
+// ---------------------------------------------------------------- cibles de surface : navires et installations
+const cibles = [], _cv = V(), _cw = V();
+class Cible {
+  constructor(key, x, z, yaw, o = {}) {
+    const d = DECOR[key]; this.key = key; this.def = d; this.type = { nom: d.nom, hp: d.pv, dmg: 3 }; this.isSurface = true; this.team = 1; this.as = null;
+    this.navire = d.type === 'navire'; this.pos = V(x, this.navire ? 0 : terrainH(x, z) - 0.2, z); this.yaw = yaw; this.speed = this.navire ? d.vitesse : 0;
+    this.fwd = V(-Math.sin(yaw), 0, -Math.cos(yaw)); this.vel = this.fwd.clone().multiplyScalar(this.speed);
+    this.hp = this.hpMax = d.pv; this.alive = true; this.dying = 0; this.dead = false; this.site = o.site || null; this.active = o.active !== false; this.objectif = o.objectif !== false;
+    this.tt = Math.random(); this.ft = 1 + Math.random(); this.gi = 0; this.wt = 0; this.smoke = 0; this.side = Math.random() < 0.5 ? 1 : -1;
+    this.R = this.navire ? d.longueur / 2 + 20 : d.rayon + 6;
+    this.mesh = dmodels[key].clone(true); this.mesh.position.copy(this.pos); this.mesh.rotation.y = yaw; scene.add(this.mesh); cibles.push(this);
+  }
+  spheres(cb) { // volumes de touche, dans le monde
+    if (!this.navire) { cb(this.pos.x, this.pos.y + this.def.hauteur * 0.45, this.pos.z, this.def.rayon); return; }
+    const c = Math.cos(this.yaw), s = Math.sin(this.yaw);
+    for (const [lx, ly, lz, r] of this.def.spheres) cb(this.pos.x + lx * c + lz * s, this.pos.y + ly, this.pos.z - lx * s + lz * c, r);
+  }
+  touche(p0, p1) { if (p1.distanceToSquared(this.pos) > (this.R + 60) ** 2) return false; let h = false; this.spheres((x, y, z, r) => { if (!h && segHit(p0, p1, _cv.set(x, y, z), r)) h = true; }); return h; }
+  ecart(p) { let d = 1e9; this.spheres((x, y, z, r) => { d = Math.min(d, _cv.set(x, y, z).distanceTo(p) - r); }); return d; }
+  hit(dmg) { if (!this.alive || this.dying > 0 || this.dead) return; this.hp -= dmg; if (this.hp <= 0) this.detruit(); }
+  detruit() {
+    this.hp = 0; kills++; noise(1.0, 120, 0.6, 'lowpass'); shake = Math.min(1, shake + 0.25);
+    const n = this.navire ? 5 : 2; for (let i = 0; i < n; i++) explode(_cv.copy(this.pos).addScaledVector(this.fwd, (Math.random() - .5) * (this.navire ? this.def.longueur * 0.7 : 10)).add(V(0, 8 + Math.random() * 10, 0)), this.navire ? 3 : 2);
+    if (this.navire) this.dying = 17; else { this.dead = true; this.alive = false; this.mesh.visible = false; this.smoke = 40; }
+  }
+  update(dt) {
+    if (this.dead) { if (this.smoke > 0) { this.smoke -= dt; if (Math.random() < 0.45) puff(_cv.copy(this.pos).add(V((Math.random() - .5) * 10, 4, (Math.random() - .5) * 10)), 0x1c1a18, 16, 3.2, V(3, 18, 0), 24, 0.7); } return; }
+    if (this.navire) {
+      if (this.dying > 0) { // naufrage : gîte, s'enfonce, brûle
+        this.dying -= dt; this.mesh.rotation.z += 0.035 * dt * this.side; this.mesh.rotation.x += 0.012 * dt; this.pos.y -= 1.8 * dt; this.speed *= (1 - dt * 0.5);
+        if (Math.random() < 0.6) puff(_cv.copy(this.pos).addScaledVector(this.fwd, (Math.random() - .5) * this.def.longueur * 0.7).add(V(0, 12, 0)), Math.random() < 0.3 ? 0xff9a30 : 0x1c1a18, 18, 2.6, V(3, 15, 0), 26, 0.75, false);
+        if (this.dying <= 0) { this.remove(); return; }
+      } else {
+        const r = Math.hypot(this.pos.x, this.pos.z); let turn = 0;
+        if (r > 5600) turn = clamp(wrap(Math.atan2(this.pos.x, this.pos.z) - this.yaw), -1, 1); // reste dans la zone
+        else if (terrainH(this.pos.x + this.fwd.x * 520, this.pos.z + this.fwd.z * 520) > 0.5 || terrainH(this.pos.x + this.fwd.x * 260, this.pos.z + this.fwd.z * 260) > 0.5) turn = this.side; // contourne la terre
+        this.yaw += turn * 0.06 * dt; this.fwd.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw)); this.mesh.rotation.y = this.yaw;
+      }
+      this.vel.copy(this.fwd).multiplyScalar(this.speed); this.pos.addScaledVector(this.vel, dt); this.mesh.position.copy(this.pos);
+      this.wt -= dt; if (this.wt <= 0 && this.speed > 2 && player && this.pos.distanceToSquared(player.pos) < 9e6) { this.wt = 0.14; // sillage et vague d'étrave
+        puff(_cv.copy(this.pos).addScaledVector(this.fwd, -this.def.longueur * 0.5).setY(1.2), 0xffffff, 12, 3.2, V(), 10, 0.55);
+        puff(_cv.copy(this.pos).addScaledVector(this.fwd, this.def.longueur * 0.44).setY(1.5), 0xffffff, 7, 1.0, V(), 12, 0.5); }
+    }
+    if (!this.active || this.dying > 0 || !player || !player.alive || player.dying > 0 || player.invul > 0 || botte) return;
+    const dist = player.pos.distanceTo(this.pos), nd = this.def.dca.length; if (!nd || dist > 1700) return;
+    this.tt -= dt; if (this.tt <= 0 && dist < 850) { // traçantes
+      this.tt = 0.55 / nd + Math.random() * 0.12; this.gi = (this.gi + 1) % nd; const g = this.def.dca[this.gi], c = Math.cos(this.yaw), s = Math.sin(this.yaw);
+      _cw.set(this.pos.x + g[0] * c + g[2] * s, this.pos.y + g[1], this.pos.z - g[0] * s + g[2] * c); _aim.copy(player.pos).addScaledVector(player.vel, dist / 600).sub(_cw).normalize();
+      shootFrom(this, _cw, _aim, 0.06); if (dist < 600) noise(0.05, 420, 0.04); }
+    this.ft -= dt; if (this.ft <= 0 && nd >= 4 && dist > 300) { // obus de DCA : un éclat près de ta trajectoire
+      this.ft = 1.0 + Math.random() * 1.1; _cw.copy(player.pos).addScaledVector(player.vel, dist / 430).add(V((Math.random() - .5) * 120, (Math.random() - .5) * 80, (Math.random() - .5) * 120));
+      for (let i = 0; i < 5; i++) puff(_cv.copy(_cw).add(V((Math.random() - .5) * 14, (Math.random() - .5) * 14, (Math.random() - .5) * 14)), 0x24222a, 16, 2.4, V(0, 2, 0), 12, 0.75);
+      puff(_cw, 0xffe0a0, 12, 0.15, V(), 60, 1, true); noise(0.25, 200, clamp(0.3 - _cw.distanceTo(player.pos) / 1500, 0.04, 0.3), 'lowpass');
+      if (_cw.distanceTo(player.pos) < 27) player.hit(6); }
+  }
+  remove(silent) { this.alive = false; scene.remove(this.mesh); const i = cibles.indexOf(this); if (i >= 0) cibles.splice(i, 1); }
+}
+const hostiles = () => { const a = []; for (const e of planes) if (e.team === 1 && e.dying <= 0) a.push(e); for (const c of cibles) if (c.active && c.alive && c.dying <= 0) a.push(c); return a; };
+function convoi(keys) { // place les navires sur une route dégagée, devant le joueur
+  const f = V(player.fwd.x, 0, player.fwd.z).normalize(); let ox = player.pos.x + f.x * 2600, oz = player.pos.z + f.z * 2600; const rr = Math.hypot(ox, oz); if (rr > 4000) { ox *= 4000 / rr; oz *= 4000 / rr; }
+  let best = null;
+  for (let t = 0; t < 80 && !best; t++) { const x = ox + (Math.random() - .5) * t * 90, z = oz + (Math.random() - .5) * t * 90, yaw = Math.random() * 6.283, fx = -Math.sin(yaw), fz = -Math.cos(yaw); let ok = Math.hypot(x, z) < 5200;
+    for (let d = -700; d <= 3200 && ok; d += 130) for (const o of [-260, 0, 260]) if (terrainH(x + fx * d + fz * o, z + fz * d - fx * o) > 0.5) { ok = false; break; }
+    if (ok) best = { x, z, yaw, fx, fz }; }
+  if (!best) best = { x: ox, z: oz, yaw: 0, fx: 0, fz: -1 };
+  keys.forEach((k, i) => { const back = Math.floor(i / 2) * 320, lat = i % 2 ? 240 : 0; new Cible(k, best.x - best.fx * back + best.fz * lat, best.z - best.fz * back - best.fx * lat, best.yaw); });
+}
+// roquettes du joueur
+const NR = 10, rockets = []; for (let i = 0; i < NR; i++) rockets.push({ on: false, pos: V(), vel: V(), life: 0 });
+const rocketMesh = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.18, 0.18, 2.4, 6).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x26262b }), NR); rocketMesh.frustumCulled = false; scene.add(rocketMesh);
+let rockAmmo = 8, rockCd = 0, rockRegen = 0, rockSide = 1;
+function fireRocket() {
+  if (state !== 'play' || !player || !player.alive || player.dying > 0 || botte || player.auto || rockAmmo <= 0 || rockCd > 0) return;
+  const r = rockets.find(x => !x.on); if (!r) return; rockAmmo--; rockCd = 0.28; rockSide *= -1;
+  r.pos.set(rockSide * 2.4 * (player.type.echelle || 1), -0.7, -1).applyQuaternion(player.quat).add(player.pos); r.vel.copy(player.fwd).multiplyScalar(player.speed + 310); r.life = 4.5; r.on = true; noise(0.4, 650, 0.22);
+}
+function boom(p, dmg, rad) {
+  explode(p, 2); noise(0.8, 140, 0.5, 'lowpass');
+  for (const c of [...cibles]) if (c.active && c.alive && c.dying <= 0) { const d = c.ecart(p); if (d < rad) c.hit(dmg * (d <= 0 ? 1 : 1 - d / rad)); }
+  for (const e of [...planes]) if (e.team === 1 && e.dying <= 0 && e.pos.distanceTo(p) < rad * 0.6) e.hit(dmg * 0.7);
+}
+function updateRockets(dt) {
+  rockCd -= dt; if (rockAmmo < 8) { rockRegen += dt; if (rockRegen > 5) { rockRegen = 0; rockAmmo++; } }
+  for (let i = 0; i < NR; i++) {
+    const r = rockets[i]; if (!r.on) { _m.compose(_s0, _q.identity(), _s0); rocketMesh.setMatrixAt(i, _m); continue; }
+    _old.copy(r.pos); r.vel.y -= 9.81 * 0.45 * dt; r.pos.addScaledVector(r.vel, dt); r.life -= dt; puff(_old, 0xeeeeee, 2.5, 0.7, V(), 5, 0.5);
+    let hit = r.life <= 0 || r.pos.y < Math.max(0, terrainH(r.pos.x, r.pos.z));
+    if (!hit) for (const c of cibles) if (c.active && c.alive && c.dying <= 0 && c.touche(_old, r.pos)) { hit = true; break; }
+    if (!hit) for (const e of planes) if (e.team === 1 && e.dying <= 0 && segHit(_old, r.pos, e.pos, (e.type.rayon || 8.5) + 3)) { hit = true; break; }
+    if (hit) { r.on = false; boom(r.pos, 190, 32); _m.compose(_s0, _q.identity(), _s0); rocketMesh.setMatrixAt(i, _m); continue; }
+    _q.setFromUnitVectors(_z, _a.copy(r.vel).normalize()); _m.compose(r.pos, _q, _s1); rocketMesh.setMatrixAt(i, _m);
+  }
+  rocketMesh.instanceMatrix.needsUpdate = true;
+}
+
 // ---------------------------------------------------------------- IA
 const _d = V(), _aim = V(), _l = V(), _D = V(), _fh = V(), _rh = V(), _qi = new THREE.Quaternion();
 // Pilote un avion vers une direction : il roule pour amener la cible « au-dessus » du nez, puis tire sur le manche.
@@ -423,7 +614,7 @@ function updateTrick(e, dt) {
 
 // ---------------------------------------------------------------- entrées
 const key = {}; const touch = { fire: false, boost: false, brake: false };
-window.addEventListener('keydown', e => { key[e.code] = true; if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault(); if (e.code === 'KeyE') tryBotte(); if (e.code === 'KeyR') tryTurn(); });
+window.addEventListener('keydown', e => { key[e.code] = true; if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault(); if (e.code === 'KeyE') tryBotte(); if (e.code === 'KeyR') tryTurn(); if (e.code === 'KeyF') fireRocket(); });
 window.addEventListener('keyup', e => { key[e.code] = false; });
 function hold(id, name) {
   const el = $(id);
@@ -434,6 +625,7 @@ function hold(id, name) {
 hold('fire', 'fire'); hold('boost', 'boost'); hold('brake', 'brake');
 $('botte').addEventListener('pointerdown', e => { e.preventDefault(); tryBotte(); });
 $('turn').addEventListener('pointerdown', e => { e.preventDefault(); tryTurn(); });
+$('rocket').addEventListener('pointerdown', e => { e.preventDefault(); fireRocket(); });
 document.addEventListener('contextmenu', e => e.preventDefault()); document.addEventListener('gesturestart', e => e.preventDefault());
 document.addEventListener('touchmove', e => { if (!(e.target.closest && e.target.closest('#chips'))) e.preventDefault(); }, { passive: false });
 
@@ -509,9 +701,18 @@ function playerInput(dt) {
 }
 function demoInput(dt) { // pilote automatique pour les essais
   const t = target, inp = player.in; inp.fire = false; inp.boost = false; inp.brake = false; inp.yaw = 0; horiz(player);
-  if (player.pos.y < 260 + Math.max(0, -player.fwd.y) * 400) { steer(player, _D.copy(_fh).addScaledVector(_AY, 0.75)); return; }
+  const surf = t && t.isSurface, sol = Math.max(0, terrainH(player.pos.x, player.pos.z), terrainH(player.pos.x + player.fwd.x * 250, player.pos.z + player.fwd.z * 250));
+  if (player.pos.y < sol + (surf ? 55 : 260) + Math.max(0, -player.fwd.y) * (surf ? 330 : 400)) { player.demoOut = surf; steer(player, _D.copy(_fh).addScaledVector(_AY, 0.75)); return; }
   if (!t) { steer(player, _D.copy(_fh).addScaledVector(_rh, 0.3), 0.5); return; }
   const dist = t.pos.distanceTo(player.pos);
+  if (surf) { // passes d'attaque : piqué, tir, dégagement, on s'éloigne et on recommence
+    const dh = Math.hypot(t.pos.x - player.pos.x, t.pos.z - player.pos.z);
+    if (player.demoOut) { if (dh > 1500) player.demoOut = false; else { _D.set(player.pos.x - t.pos.x, 0, player.pos.z - t.pos.z).normalize(); if (_D.dot(_fh) < -0.3) _D.copy(_fh); steer(player, _D.addScaledVector(_AY, player.pos.y < t.pos.y + 380 ? 0.35 : 0)); return; } }
+    if (dist < 280) { player.demoOut = true; return; }
+    _aim.copy(t.pos).addScaledVector(t.vel, dist / 620); _aim.y += t.navire ? 7 : t.def.hauteur * 0.45; const off = steer(player, _D.copy(_aim).sub(player.pos));
+    inp.fire = off < 0.05 && dist < 800; if (off < 0.05 && dist < 1000 && dist > 350) fireRocket(); return;
+  }
+  player.demoOut = false;
   _aim.copy(t.pos).addScaledVector(t.vel, dist / (620 + player.speed)); const off = steer(player, _D.copy(_aim).sub(player.pos));
   inp.boost = dist > 700; inp.fire = off < 0.05 && dist < 520;
   if (botteLevel() >= (+params.get('demo') || 2)) tryBotte();
@@ -602,6 +803,7 @@ function tryTurn() {
 function tryBotte() {
   if (state !== 'play' || botte || !player || !player.alive || player.dying > 0 || player.auto) return;
   const lv = botteLevel(); if (lv < 1 || !target || !target.alive || target.dying > 0) return;
+  if (target.isSurface) { flash('Pas de botte contre une cible de surface', 1400); return; }
   if (target.trick) { flash('Il manœuvre : contre-le par un demi-tour', 1400); return; }
   target.auto = null;
   botte = newFigure(player, target, pickFigure(lv, player), [0, 200, 120, 60][lv]); botte.lv = lv;
@@ -614,7 +816,7 @@ function updateBotte(dt) {
 }
 
 // ---------------------------------------------------------------- partie
-let state = 'menu', round = 0, roundT = 0, deadT = 0, roundLoading = false, showcase = null, viewed = 'martinet', choice = 'martinet', shake = 0, msgT = 0, time = 0, hitMark = 0;
+let state = 'menu', round = 0, roundT = 0, deadT = 0, roundLoading = false, envSwitch = null, showcase = null, viewed = 'martinet', choice = 'martinet', shake = 0, msgT = 0, time = 0, hitMark = 0;
 function flash(txt, ms = 1800) { const m = $('msg'); m.innerHTML = txt; m.classList.add('on'); clearTimeout(msgT); msgT = setTimeout(() => m.classList.remove('on'), ms); }
 function spawnRound() {
   const r = ROUNDS[round]; flash(`${r.titre}<br><span style="font-size:14px;font-weight:500;letter-spacing:.04em;text-transform:none">${r.sous}</span>`, 2800);
@@ -625,11 +827,15 @@ function spawnRound() {
     e.pos.copy(player.pos).addScaledVector(f, bomb ? 1500 : 1750).addScaledVector(right, off + (bomb ? -700 : 0)); e.pos.y = clamp(player.pos.y + (bomb ? -40 : 80), 350, 1500);
     e.yaw = player.yaw + (bomb ? -Math.PI / 2 : Math.PI); e.ai.alt = e.pos.y; e.orient(); planes.push(e); // le bombardier traverse, les chasseurs arrivent de face
   });
+  if (r.navires) convoi(r.navires);
+  if (r.site) for (const c of cibles) if (c.site === r.site && !c.dead) c.active = true;
   releaseUnused(); if (ROUNDS[round + 1]) ensureModels(ROUNDS[round + 1].ennemis.map(d => d.t)).catch(() => { });
 }
 function start() {
   for (const p of [...planes]) p.remove(); for (const b of bullets) b.on = false;
   if (showcase) { scene.remove(showcase); showcase = null; }
+  envName = ''; setEnv(ROUNDS[clamp((+params.get('manche') || 1) - 1, 0, ROUNDS.length - 1)].env); envSwitch = null; $('fade').classList.remove('on');
+  for (const r of rockets) r.on = false; rockAmmo = 8; rockCd = 0;
   player = new Plane(choice, 0); player.isPlayer = true; player.pos.set(0, 650, 2400); player.yaw = 0; player.orient(); planes.push(player);
   camPos.copy(player.pos).add(V(0, 3.4, 14.5)); camQ.copy(player.quat); charge = 0; botte = null; kills = 0; round = clamp((+params.get('manche') || 1) - 1, 0, ROUNDS.length - 1); roundT = 1.2; deadT = 0; target = null; state = 'play'; time = 0;
   $('menu').classList.add('hidden'); $('end').classList.add('hidden'); $('ui').classList.remove('hidden');
@@ -638,7 +844,7 @@ function start() {
 function finish(win) {
   state = 'end'; $('ui').classList.add('hidden'); $('end').classList.remove('hidden');
   $('endt').textContent = win ? 'Victoire' : 'Abattu';
-  $('endp').textContent = win ? `Les deux as sont tombés. ${kills} avions abattus en ${Math.round(time / 60)} minutes.` : (player && player.deathCause === 'sol' ? 'Tu as percuté la surface.' : `Tu es tombé à la ${ROUNDS[Math.min(round, ROUNDS.length - 1)].titre.toLowerCase()}, avec ${kills} avion${kills > 1 ? 's' : ''} abattu${kills > 1 ? 's' : ''}.`);
+  $('endp').textContent = win ? `Les deux as sont tombés. ${kills} avions abattus en ${Math.round(time / 60)} minutes.` : (player && player.deathCause === 'navire' ? 'Tu as percuté un navire.' : player && player.deathCause === 'sol' ? 'Tu as percuté la surface.' : `Tu es tombé à la ${ROUNDS[Math.min(round, ROUNDS.length - 1)].titre.toLowerCase()}, avec ${kills} avion${kills > 1 ? 's' : ''} abattu${kills > 1 ? 's' : ''}.`);
   if (engGain) engGain.gain.value = 0;
 }
 
@@ -685,10 +891,11 @@ function drawHud() {
     c.strokeStyle = hitMark > 0 ? '#ffd75a' : 'rgba(255,255,255,.9)'; c.beginPath(); c.arc(a.x, a.y, 13, 0, 7); c.moveTo(a.x - 22, a.y); c.lineTo(a.x - 7, a.y); c.moveTo(a.x + 7, a.y); c.lineTo(a.x + 22, a.y); c.moveTo(a.x, a.y - 22); c.lineTo(a.x, a.y - 7); c.stroke();
     c.fillStyle = c.strokeStyle; c.fillRect(a.x - 1, a.y - 1, 2, 2);
   }
-  for (const e of planes) {
-    if (e.team === 0 || e.dying > 0) continue;
-    const p = proj(e.pos), isT = e === target, dist = e.pos.distanceTo(player.pos);
-    const col = isT ? '#ff5a4a' : 'rgba(255,140,120,.8)';
+  const foes = hostiles();
+  for (const e of foes) {
+    if (e.isSurface && !e.objectif && e !== target && e.pos.distanceToSquared(player.pos) > 2.5e6) continue;
+    const p = proj(e.isSurface ? _t.copy(e.pos).setY(e.pos.y + 8) : e.pos), isT = e === target, dist = e.pos.distanceTo(player.pos);
+    const col = isT ? '#ff5a4a' : (e.isSurface ? 'rgba(255,190,110,.85)' : 'rgba(255,140,120,.8)');
     if (p.ok && p.x > 0 && p.x < W && p.y > 0 && p.y < H) {
       const s = clamp(2600 / dist, 12, 44); c.strokeStyle = col; c.strokeRect(p.x - s, p.y - s, s * 2, s * 2);
       if (isT) {
@@ -705,7 +912,7 @@ function drawHud() {
   if (H > 300) {
     c.fillStyle = 'rgba(8,18,30,.35)'; c.strokeStyle = 'rgba(255,255,255,.35)'; c.lineWidth = 1.5; c.beginPath(); c.arc(rx, ry, rr, 0, 7); c.fill(); c.stroke();
     c.fillStyle = '#fff'; c.beginPath(); c.moveTo(rx, ry - 6); c.lineTo(rx - 4, ry + 4); c.lineTo(rx + 4, ry + 4); c.fill();
-    for (const e of planes) { if (e.team === 0) continue; const dx = e.pos.x - player.pos.x, dz = e.pos.z - player.pos.z; const cs = Math.cos(player.yaw), sn = Math.sin(player.yaw); let lx = dx * cs - dz * sn, lz = dx * sn + dz * cs; const m = Math.hypot(lx, lz) / 2200; if (m > 1) { lx /= m; lz /= m; } c.fillStyle = e === target ? '#ff5a4a' : '#ffb0a0'; c.beginPath(); c.arc(rx + lx / 2200 * rr, ry + lz / 2200 * rr, 3.2, 0, 7); c.fill(); }
+    for (const e of foes) { const dx = e.pos.x - player.pos.x, dz = e.pos.z - player.pos.z; const cs = Math.cos(player.yaw), sn = Math.sin(player.yaw); let lx = dx * cs - dz * sn, lz = dx * sn + dz * cs; const m = Math.hypot(lx, lz) / 2200; if (m > 1) { lx /= m; lz /= m; } c.fillStyle = e === target ? '#ff5a4a' : '#ffb0a0'; c.beginPath(); c.arc(rx + lx / 2200 * rr, ry + lz / 2200 * rr, 3.2, 0, 7); c.fill(); }
   }
 }
 const pips = [...document.querySelectorAll('#botte .pips b')];
@@ -718,6 +925,7 @@ function updateDom() {
   pips.forEach((p, i) => p.style.width = (clamp(charge - i, 0, 1) * 100) + '%');
   $('botte').classList.toggle('ready', botteLevel() >= 1 && !botte);
   $('turn').classList.toggle('off', !!player.auto || player.cool > 0);
+  $('rockn').textContent = rockAmmo; $('rocket').classList.toggle('off', rockAmmo <= 0);
   const w = $('warn'); let txt = '';
   if (player.pos.y < 130 && player.pitch < 0.05) txt = 'REMONTE'; else if (Math.hypot(player.pos.x, player.pos.z) > 6500) txt = 'RETOUR EN ZONE'; else if (player.speed < 70) txt = 'VITESSE FAIBLE';
   w.textContent = txt; w.classList.toggle('hidden', !txt);
@@ -732,7 +940,7 @@ function step(dt) {
   const ts = (botte || (player && player.auto)) ? 0.3 : 1; // les autres ralentissent pendant une figure
   // cible : l'ennemi le plus proche devant, sinon le plus proche
   let best = null, bs = 1e9;
-  for (const e of planes) { if (e.team === 0 || e.dying > 0) continue; const d = e.pos.distanceTo(player.pos); const sc = d * (player.fwd.dot(_d.copy(e.pos).sub(player.pos)) > 0 ? 1 : 1.6); if (sc < bs) { bs = sc; best = e; } }
+  for (const e of hostiles()) { const d = e.pos.distanceTo(player.pos); const sc = d * (player.fwd.dot(_d.copy(e.pos).sub(player.pos)) > 0 ? 1 : 1.6) * (e.isSurface ? (e.objectif ? 1.3 : 2.2) : 1); if (sc < bs) { bs = sc; best = e; } }
   if (!botte) target = best;
   // joueur
   if (player.alive) {
@@ -740,8 +948,10 @@ function step(dt) {
     else { if (player.dying <= 0) { DEMO ? demoInput(dt) : playerInput(dt); if (Math.hypot(player.pos.x, player.pos.z) > 7500) steer(player, _D.set(-player.pos.x, 0, -player.pos.z).normalize().addScaledVector(_AY, 0.1)); } player.update(dt); }
   }
   for (const e of [...planes]) { if (e.team === 0) continue; if (e.trick && e.dying <= 0) { updateTrick(e, dt * ts); continue; } if (e.dying <= 0) think(e, dt * ts, ts); e.update(dt * ts); }
+  for (const c of [...cibles]) c.update(dt * ts); updateRockets(dt);
+  if (player.alive && player.dying <= 0 && !botte) for (const c of cibles) if (c.navire && c.alive && player.pos.distanceToSquared(c.pos) < (c.R + 30) ** 2 && c.ecart(player.pos) < 2) { player.hp = 0; player.deathCause = 'navire'; explode(player.pos, 2); noise(0.9, 180, 0.5, 'lowpass'); player.remove(); break; }
   // charge de la botte
-  if (target && player.alive && !botte) { const d = target.pos.distanceTo(player.pos); if (d < 420) charge = Math.min(3, charge + dt / 2.6); else charge = Math.max(0, charge - dt * 0.18); const lv = botteLevel(); if (lv > (step.lv || 0)) beep(440 + lv * 160, 0.1, 0.12); step.lv = lv; } else if (!botte) { charge = Math.max(0, charge - dt * 0.18); step.lv = botteLevel(); }
+  if (target && !target.isSurface && player.alive && !botte) { const d = target.pos.distanceTo(player.pos); if (d < 420) charge = Math.min(3, charge + dt / 2.6); else charge = Math.max(0, charge - dt * 0.18); const lv = botteLevel(); if (lv > (step.lv || 0)) beep(440 + lv * 160, 0.1, 0.12); step.lv = lv; } else if (!botte) { charge = Math.max(0, charge - dt * 0.18); step.lv = botteLevel(); }
   // balles
   let n = 0; hitMark -= dt;
   for (let i = 0; i < NB; i++) {
@@ -749,6 +959,8 @@ function step(dt) {
     const k = b.team === 0 ? 1 : ts; _old.copy(b.pos); b.pos.addScaledVector(b.vel, dt * k); b.life -= dt * k;
     if (b.life <= 0 || b.pos.y < 0) { b.on = false; if (b.pos.y < 0) puff(V(b.pos.x, 1, b.pos.z), 0xffffff, 5, 0.4, V(0, 8, 0), 10, 0.6); continue; }
     for (const p of planes) { if (p.team === b.team || p.dying > 0) continue; if (segHit(_old, b.pos, p.pos, p.isPlayer ? 3.6 : (p.type.rayon || 8.5))) { p.hit(b.dmg); b.on = false; if (!p.isPlayer) { hitMark = 0.12; if ((n++) < 1) noise(0.03, 2400, 0.1, 'highpass'); } break; } }
+    if (b.on && b.team === 0) for (const c of cibles) if (c.active && c.alive && c.dying <= 0 && c.touche(_old, b.pos)) { c.hit(b.dmg); b.on = false; hitMark = 0.12; puff(b.pos, 0xffe2a0, 5, 0.2, V(), 22, 1, true); if ((n++) < 1) noise(0.03, 1800, 0.08, 'highpass'); break; }
+    if (!b.on) { _m.compose(_s0, _q.identity(), _s0); bulletMesh.setMatrixAt(i, _m); continue; }
     _q.setFromUnitVectors(_z, _a.copy(b.vel).normalize()); _m.compose(b.pos, _q, _s1); bulletMesh.setMatrixAt(i, _m);
   }
   bulletMesh.instanceMatrix.needsUpdate = true;
@@ -757,11 +969,19 @@ function step(dt) {
   // manches
   if (!player.alive) { deadT += dt; if (deadT > 1.8 && state === 'play') finish(false); return; }
   if (player.dying > 0) return;
-  const foes = planes.filter(p => p.team === 1).length;
+  const foes = planes.filter(p => p.team === 1).length + cibles.filter(c => c.active && c.objectif && c.alive && c.dying <= 0).length;
+  if (envSwitch) { // changement de secteur : fondu, nouveau décor, le joueur repart du point de départ
+    envSwitch.t += dt;
+    if (envSwitch.t > 0.6 && !envSwitch.done) { envSwitch.done = true; setEnv(envSwitch.env); for (const b of bullets) b.on = false; for (const r of rockets) r.on = false;
+      player.pos.set(0, 650, 2400); _e.set(0, 0, 0, 'YXZ'); player.quat.setFromEuler(_e); player.syncFromQuat(); player.speed = player.type.cruise; player.rr = player.pr = 0; camQ.copy(player.quat); camPos.copy(player.pos).add(V(0, 3.4, 14.5)); }
+    if (envSwitch.t > 0.9) { $('fade').classList.remove('on'); flash('Secteur : ' + ENVS[envSwitch.env].nom, 1800); envSwitch = null; roundT = 2.0; }
+    return;
+  }
   if (foes === 0) {
     roundT -= dt;
     if (roundT <= 0) {
       if (round >= ROUNDS.length) { finish(true); return; }
+      if (ROUNDS[round].env !== envName) { envSwitch = { t: 0, env: ROUNDS[round].env }; $('fade').classList.add('on'); return; }
       const need = ROUNDS[round].ennemis.map(d => d.t);
       if (!need.every(k => models[k])) { if (!roundLoading) { roundLoading = true; ensureModels(need).catch(() => { }).then(() => { roundLoading = false; }); } return; } // modèles pas encore arrivés
       spawnRound(); round++; roundT = 2.5; if (round > 1) player.hp = Math.min(player.type.hp, player.hp + player.type.hp * 0.4);
@@ -772,7 +992,7 @@ let last = performance.now();
 function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min((now - last) / 1000, 0.05); last = now;
-  if (state === 'play') step(dt);
+  if (state === 'play') { const n = DEMO ? (+params.get('vite') || 1) : 1; for (let i = 0; i < n && state === 'play'; i++) step(n > 1 ? 0.033 : dt); }
   else { for (const p of parts) { if (p.life > 0) { p.life -= dt; if (p.life <= 0) p.s.visible = false; } } }
   updateCamera(dt);
   sky.position.copy(camera.position); sea.position.set(Math.round(camera.position.x / 500) * 500, 0, Math.round(camera.position.z / 500) * 500);
@@ -792,6 +1012,7 @@ function loadModel(k) {
   }, undefined, e => { delete loading[k]; rej(e); })));
 }
 const ensureModels = keys => Promise.all([...new Set(keys)].map(loadModel));
+const loadDecor = k => dmodels[k] ? Promise.resolve() : new Promise((res, rej) => loader.load(`./modeles/decor/${k}.glb`, g => { g.scene.traverse(o => { if (o.isMesh) o.frustumCulled = false; }); if (CEL) toCel(g.scene, outlineBig); dmodels[k] = g.scene; res(); }, undefined, rej));
 function disposeModel(k) {
   const m = models[k]; if (!m) return; delete models[k];
   m.traverse(o => { if (o.isMesh) { o.geometry.dispose(); if (o.material !== outlineMat) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); } } });
@@ -820,7 +1041,7 @@ function showPlane(k) {
 }
 function openMenu() {
   for (const p of [...planes]) p.remove(); player = null; state = 'menu';
-  $('end').classList.add('hidden'); $('ui').classList.add('hidden'); $('menu').classList.remove('hidden'); if (engGain) engGain.gain.value = 0; showPlane(choice);
+  $('end').classList.add('hidden'); $('ui').classList.add('hidden'); $('menu').classList.remove('hidden'); $('fade').classList.remove('on'); if (engGain) engGain.gain.value = 0; setEnv('archipel'); showPlane(choice);
 }
 {
   const box = $('chips'), groupes = [['Ton escadrille', k => PILOTABLES.includes(k)], ['Bombardiers alliés', k => TYPES[k].camp === 'a' && TYPES[k].role === 'bombardier'], ['Camp adverse', k => TYPES[k].camp === 'e']];
@@ -850,11 +1071,15 @@ $('hangar').addEventListener('click', openMenu);
 (async () => {
   try {
     await null; // laisse le reste du fichier s'installer
-    if (VUE) { choice = viewed = VUE; muted = true; await ensureModels([VUE]); ready = true; window.__game.ready = true; start(); state = 'vue'; $('ui').classList.add('hidden'); return; }
+    await Promise.all(Object.keys(DECOR).map(loadDecor)); setEnv(params.get('env') && ENVS[params.get('env')] ? params.get('env') : 'archipel');
+    if (VUE) { choice = viewed = VUE; muted = true; await ensureModels([VUE]); ready = true; start(); state = 'vue'; $('ui').classList.add('hidden');
+      if (params.get('env') && ENVS[params.get('env')]) setEnv(params.get('env')); if (params.get('pos')) { const q = params.get('pos').split(',').map(Number); player.pos.set(q[0], q[1], q[2]); player.mesh.position.copy(player.pos); }
+      if (params.get('cible')) for (const c of cibles) c.active = true; if (params.get('navire')) new Cible(params.get('navire'), player.pos.x, player.pos.z - 260, 1.2);
+      window.__game.ready = true; return; }
     if (DEMO) { muted = true; if (params.get('avion') && PILOTABLES.includes(params.get('avion'))) choice = params.get('avion'); await ensureModels([choice, ...ROUNDS[clamp((+params.get('manche') || 1) - 1, 0, ROUNDS.length - 1)].ennemis.map(d => d.t)]); ready = true; window.__game.ready = true; start(); return; }
     ready = true; $('load').textContent = ''; showPlane(params.get('avion') && TYPES[params.get('avion')] ? params.get('avion') : 'martinet'); window.__game.ready = true;
   } catch (e) { $('load').textContent = 'Erreur de chargement des modèles : ' + (e && e.message || e); }
 })();
 
-window.__game = { ready: false, get state() { return state; }, get player() { return player; }, get planes() { return planes; }, get round() { return round; }, get charge() { return charge; }, get botte() { return botte; }, tilt, tryBotte, tryTurn, startTrick, showPlane, get models() { return models; }, setCharge: v => { charge = v; } };
+window.__game = { ready: false, get state() { return state; }, get player() { return player; }, get planes() { return planes; }, get round() { return round; }, get charge() { return charge; }, get botte() { return botte; }, tilt, tryBotte, tryTurn, startTrick, showPlane, get models() { return models; }, get cibles() { return cibles; }, get env() { return envName; }, setEnv, fireRocket, get rockAmmo() { return rockAmmo; }, setCharge: v => { charge = v; } };
 requestAnimationFrame(frame);

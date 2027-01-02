@@ -53,6 +53,11 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%}
 #boost{left:calc(96px + env(safe-area-inset-left));bottom:calc(84px + env(safe-area-inset-bottom));width:68px;height:68px;border-color:rgba(120,200,255,.85)}
 #turn{left:calc(170px + env(safe-area-inset-left));bottom:calc(84px + env(safe-area-inset-bottom));width:68px;height:68px;font-size:10px;line-height:1.15;text-align:center}
 #turn.off{opacity:.35}
+#rocket{right:calc(40px + env(safe-area-inset-right));bottom:calc(136px + env(safe-area-inset-bottom));width:74px;height:74px;flex-direction:column;gap:1px;border-color:rgba(255,150,90,.85);font-size:11px}
+#rocket b{font-size:17px}
+#rocket.off{opacity:.35}
+#fade{position:fixed;inset:0;z-index:4;background:#0a1220;opacity:0;pointer-events:none;transition:opacity .5s}
+#fade.on{opacity:1}
 body.stick #rudder{left:calc(30px + env(safe-area-inset-left));bottom:calc(178px + env(safe-area-inset-bottom));width:150px;height:44px}
 body.stick #turn{left:auto;right:calc(236px + env(safe-area-inset-right));bottom:calc(104px + env(safe-area-inset-bottom));width:64px;height:64px}
 body.stick #boost{left:auto;right:calc(150px + env(safe-area-inset-right));bottom:calc(168px + env(safe-area-inset-bottom));width:64px;height:64px}
@@ -97,6 +102,7 @@ body.stick #brake{left:auto;right:calc(236px + env(safe-area-inset-right));botto
 <body>
 <canvas id="gl"></canvas>
 <canvas id="hud2d"></canvas>
+<div id="fade"></div>
 
 <div id="ui" class="hidden">
   <div id="bars">
@@ -114,6 +120,7 @@ body.stick #brake{left:auto;right:calc(236px + env(safe-area-inset-right));botto
   <div class="btn" id="brake">FREIN</div>
   <div class="btn" id="turn">DEMI<br>TOUR</div>
   <div class="btn" id="botte"><span>BOTTE</span><span class="pips"><i><b></b></i><i><b></b></i><i><b></b></i></span></div>
+  <div class="btn" id="rocket"><span>ROQ</span><b id="rockn">8</b></div>
   <div class="btn" id="fire">TIR</div>
 </div>
 
